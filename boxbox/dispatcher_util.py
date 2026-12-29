@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import functools
+import hashlib
 import json
 import os
 import pathlib
@@ -111,6 +112,55 @@ def _git_repo_info(cwd) -> tuple[str, str, str] | None:
     common = os.path.normcase(os.path.normpath(os.path.abspath(common)))
     top = os.path.normcase(os.path.normpath(os.path.abspath(top)))
     return common, top, prefix.replace("\\", "/")
+
+
+def _git_config_user_section(text: str) -> str:
+    """git 配置文件里 [user] 那一节（含 [user "x"] 子节）的内容，键名小写、空白归一。
+
+    只看这一节：分支、远端那些节经常变（开副本、切分支都会往共享 config 里写 [branch "x"]），
+    跟「帮手改了用户身份」没关系，拿整份文件比会误报。
+    """
+    out: list[str] = []
+    section = ""
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith(";"):
+            continue
+        if line.startswith("["):
+            end = line.find("]")
+            head = line[1:end].strip() if end > 0 else line[1:].strip()
+            section = head.split('"')[0].strip().strip("'").lower()
+            if section == "user":
+                out.append("[" + head.lower() + "]")
+            continue
+        if section == "user":
+            key, _, val = line.partition("=")
+            out.append("%s=%s" % (key.strip().lower(), val.strip()))
+    return "\n".join(out)
+
+
+def _git_config_user_digest(path) -> str | None:
+    """仓库 git 配置里 [user] 一节的摘要（"user:<sha256>"）；读不到 → None。
+    带前缀是为了认出老版本记的整份文件摘要：那种比不了，宁可不报也不误报。"""
+    try:
+        text = pathlib.Path(str(path)).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return "user:" + hashlib.sha256(_git_config_user_section(text).encode("utf-8")).hexdigest()
+
+
+def _git_config_snapshot(cwd) -> tuple[str, str] | None:
+    """工作目录所在仓库的 git 配置文件（worktree 共用的那份）的 (路径, [user] 一节的摘要)；
+    不是仓库 / 拿不到配置文件 → None。"""
+    info = _git_repo_info(cwd)
+    if info is None:
+        return None
+    # _git_repo_info 的路径是 normcase 过的（比对用）；resolve() 找回真大小写，给用户看的路径才不别扭
+    p = (pathlib.Path(info[0]) / "config").resolve()
+    if not p.is_file():
+        return None
+    digest = _git_config_user_digest(str(p))
+    return (str(p), digest) if digest else None
 
 
 def _hhmm(ts) -> str:

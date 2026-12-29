@@ -10,6 +10,8 @@ import json
 import sqlite3
 import threading
 
+ENDED_STATES = ("done", "cancelled", "failed")   # 卡收尾了：绑在它上面的留言不用再送
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks(
   id TEXT PRIMARY KEY, title TEXT, kind TEXT, assignee TEXT, state TEXT, round INTEGER DEFAULT 1,
@@ -38,7 +40,7 @@ CREATE TABLE IF NOT EXISTS events(
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
 CREATE INDEX IF NOT EXISTS events_task ON events(task_id, kind);
 CREATE TABLE IF NOT EXISTS messages(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, sender TEXT, receiver TEXT, text TEXT, read_at TEXT);
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, sender TEXT, receiver TEXT, text TEXT, read_at TEXT, task_id TEXT);
 CREATE TABLE IF NOT EXISTS stations_state(
   station TEXT PRIMARY KEY, runner TEXT, state TEXT, task_id TEXT, since TEXT,
   last_seen TEXT, host_pid INTEGER, host_alive INTEGER, last_scheduled_at TEXT, json TEXT,
@@ -95,12 +97,15 @@ class Store:
                                 "last_output_at", "last_model_at", "last_tool_end_at", "tool_open",
                                 "stall_kind", "stall_since", "split_json"))
         self._add_cols("tasks", ("cancel_note", "assignee", "created_at", "updated_at", "done_at"))
+        # 老库补列：messages.task_id —— 留言绑到哪张卡上（老库里的留言没绑，保持不绑）
+        self._add_cols("messages", ("task_id",))
         # 顶栏 / 办公室每 5 秒数一遍：按状态 + 时间数、按帮手取最新一张，都只走索引，不读带 card_json 的整行。
         # 建在补列之后：老库要先有这几列
         self.db.executescript(
             "CREATE INDEX IF NOT EXISTS tasks_state_done ON tasks(state, done_at);"
             "CREATE INDEX IF NOT EXISTS tasks_state_updated ON tasks(state, updated_at);"
-            "CREATE INDEX IF NOT EXISTS tasks_assignee_created ON tasks(assignee, created_at);")
+            "CREATE INDEX IF NOT EXISTS tasks_assignee_created ON tasks(assignee, created_at);"
+            "CREATE INDEX IF NOT EXISTS tasks_created ON tasks(created_at);")
         cols = {r[1] for r in self.db.execute("PRAGMA table_info(stations_state)")}
         if "first_seen" not in cols:
             self.db.execute("ALTER TABLE stations_state ADD COLUMN first_seen TEXT")
@@ -167,6 +172,8 @@ class Store:
             sets = ",".join("%s=?" % k for k in fields)
             self.db.execute("UPDATE tasks SET %s WHERE id=?" % sets, tuple(fields.values()) + (task_id,))
             self.db.commit()
+        if fields.get("state") in ENDED_STATES:
+            self._drop_task_notes(task_id)
 
     def get_task(self, task_id: str) -> dict | None:
         t = self._row("SELECT * FROM tasks WHERE id=?", (task_id,))
@@ -189,6 +196,23 @@ class Store:
             if t.get("card_json"):
                 t["card"] = json.loads(t["card_json"])
         return rows
+
+    def recent_cwds(self, since: str) -> list[tuple[str, str]]:
+        """since 之后派出的卡：(派活的编程助手, 卡的工作目录)。全站提醒每 5 秒要一遍，只取这两样。"""
+        out = []
+        for r in self._rows("SELECT dispatcher, card_json FROM tasks WHERE created_at >= ?", (since,)):
+            try:
+                cwd = str((json.loads(r.get("card_json") or "{}") or {}).get("cwd") or "")
+            except ValueError:
+                cwd = ""
+            if r.get("dispatcher") and cwd:
+                out.append((str(r["dispatcher"]), cwd))
+        return out
+
+    def recent_mark(self, since: str) -> tuple:
+        """since 之后派出的卡有几张、最新一张是哪张：全站提醒拿它判断要不要重算（数数比读卡便宜得多）。"""
+        r = self._row("SELECT COUNT(*) AS n, MAX(rowid) AS m FROM tasks WHERE created_at >= ?", (since,)) or {}
+        return int(r.get("n") or 0), str(r.get("m") or "")
 
     def count_tasks(self, states, since_col: str | None = None, since: str | None = None,
                     with_runs: bool = False) -> int:
@@ -339,21 +363,64 @@ class Store:
         r = self._row("SELECT MAX(id) AS m FROM events")
         return int((r or {}).get("m") or 0)
 
-    def post_message(self, sender: str, receiver: str, text: str) -> None:
-        self._exec("INSERT INTO messages(at,sender,receiver,text) VALUES(?,?,?,?)", (now_iso(), sender, receiver, text))
+    def post_message(self, sender: str, receiver: str, text: str, task_id: str | None = None) -> None:
+        """留一句话。task_id 给了就绑到那张卡上；没给（空）就表示没绑。"""
+        self._exec("INSERT INTO messages(at,sender,receiver,text,task_id) VALUES(?,?,?,?,?)",
+                   (now_iso(), sender, receiver, text, str(task_id or "") or None))
 
+    def notes_like(self, sender: str, text: str, since: str) -> list[dict]:
+        """同一个发留言的人、同样文字、since 之后的留言（用来认重复留言）。"""
+        return self._rows("SELECT * FROM messages WHERE sender=? AND text=? AND at>=? ORDER BY id",
+                          (sender, text, since))
     def read_inbox(self, receiver: str, mark: bool = True) -> list[dict]:
         rows = self._rows("SELECT * FROM messages WHERE receiver=? AND read_at IS NULL ORDER BY id", (receiver,))
         if mark and rows:
             self._exec("UPDATE messages SET read_at=? WHERE receiver=? AND read_at IS NULL", (now_iso(), receiver))
         return rows
 
-    def unread_messages(self, receiver: str, since: str | None = None) -> list[dict]:
-        """还没读的留言。since 给了就只要这个时间之后的（这一轮开工之后才算这一轮的）。"""
+    def task_notes(self, receiver: str, task_id: str, dispatcher: str = "", since: str | None = None) -> list[dict]:
+        """这张卡该看的留言：绑在它上面的，加上没绑任务、又是这个派活人留的。
+        since 给了就只要这个时间之后的（这一轮开工之后才算这一轮的）。"""
+        sql = ("SELECT * FROM messages WHERE receiver=? AND read_at IS NULL "
+               "AND (task_id=? OR (task_id IS NULL AND sender=?))")
+        args = [receiver, task_id, dispatcher or ""]
         if since:
-            return self._rows("SELECT * FROM messages WHERE receiver=? AND read_at IS NULL AND at>=? ORDER BY id",
-                              (receiver, since))
-        return self._rows("SELECT * FROM messages WHERE receiver=? AND read_at IS NULL ORDER BY id", (receiver,))
+            sql += " AND at>=?"
+            args.append(since)
+        return self._rows(sql + " ORDER BY id", args)
+
+    def bound_notes(self, task_id: str, unread_only: bool = True) -> list[dict]:
+        """绑在这张卡上的留言（收尾时收掉的就是它们）。"""
+        sql = "SELECT * FROM messages WHERE task_id=?"
+        if unread_only:
+            sql += " AND read_at IS NULL"
+        return self._rows(sql + " ORDER BY id", (task_id,))
+
+    def running_task_of(self, assignee: str, dispatcher: str) -> dict | None:
+        """这个帮手手上正在做、又是这个编程助手派的那张卡（最近的一张）。"""
+        return self._row("SELECT * FROM tasks WHERE assignee=? AND dispatcher=? AND state IN ('dispatched','running') "
+                         "ORDER BY id DESC LIMIT 1", (assignee, dispatcher))
+
+    def recent_task_between(self, a: str, b: str) -> dict | None:
+        """这两人之间最近的一张卡（一个派活、一个干活）。"""
+        return self._row("SELECT * FROM tasks WHERE (dispatcher=? AND assignee=?) OR (dispatcher=? AND assignee=?) "
+                         "ORDER BY id DESC LIMIT 1", (a, b, b, a))
+
+    def _drop_task_notes(self, task_id: str) -> None:
+        """卡收尾了：绑在它上面、还没读的留言收掉，给留话的编程助手记一条事件。"""
+        rows = self.bound_notes(task_id)
+        if not rows:
+            return
+        from . import i18n  # 局部导入：config 引 store，i18n 引 config，模块层会循环
+        self.mark_messages_read([r["id"] for r in rows])
+        seen = set()
+        for r in rows:
+            key = (r["sender"], r["receiver"])
+            if key in seen:
+                continue
+            seen.add(key)
+            self.event("note_dropped", i18n.t("ev.note_dropped", i18n.lang(), to=r["receiver"], tid=task_id),
+                       r["sender"], task_id, data={"by": r["sender"], "to": r["receiver"], "tid": task_id})
 
     def mark_messages_read(self, ids) -> None:
         ids = [int(i) for i in (ids or [])]

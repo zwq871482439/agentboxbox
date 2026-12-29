@@ -7,7 +7,7 @@ import os
 import posixpath
 import time
 
-from . import config, exchange, gates, i18n, pi_config, repomap, scenes, tasks, tmpdir
+from . import config, exchange, gates, i18n, pi_config, projects, repomap, scenes, tasks, tmpdir, worktrees
 from . import feedback as _feedback
 from .dispatcher_const import (
     CONFLICT_STATES,
@@ -23,7 +23,7 @@ from .dispatcher_const import (
     WAIT_REST,
 )
 from .dispatcher_rest import CONFIG_NO_GIT_BASH
-from .dispatcher_util import _default_workdir, _git_head, _git_repo_info, _prepare_resume, _st_lang
+from .dispatcher_util import _default_workdir, _git_config_snapshot, _git_head, _git_repo_info, _prepare_resume, _st_lang
 from .runners import RunResult
 from .runners import pi as pi_runner
 from .store import now_iso
@@ -39,8 +39,10 @@ class AssignMixin:
             return self._ack("station_unknown", i18n.t("ack.station_unknown", lg, sid=station_id))
         if st.get("role") != "member":
             return self._ack("not_member", i18n.t("ack.not_member", lg, sid=station_id))
-        if not st.get("enabled", True):
-            return self._ack("station_disabled", i18n.t("ack.station_disabled", lg, sid=station_id), exit=14)
+        if not st.get("enabled", True) or st.get("off_after"):
+            # 没上岗的帮手不接活：回话里说清现在谁在岗
+            return self._ack("station_disabled", i18n.t("ack.station_disabled", lg, sid=station_id,
+                                                        list=config.on_duty_text(lg)), exit=14)
         errs = tasks.validate_card(card, lg) + gates.validate_gates(card, lang=lg)
         if errs:
             return self._ack("card_incomplete", i18n.t("ack.card_incomplete", lg, errs="; ".join(errs)), errors=errs)
@@ -48,29 +50,49 @@ class AssignMixin:
         card_cwd = str((card or {}).get("cwd") or "").strip()
         if card_cwd and not os.path.isdir(card_cwd):
             return self._ack("bad_cwd", i18n.t("ack.bad_cwd", lg, cwd=card_cwd))
+        # 还没绑项目的编程助手第一次派带 cwd 的卡：把项目绑上，之后这个项目的规矩和测试命令自动带上
+        self._bind_project(by, card_cwd)
         # 撞车检查在锁里也要问这张卡的仓库信息：先在锁外问好，看板和看门狗不用陪等 git
         _git_repo_info(card_cwd)
-        # 仓库地图同理：起 git、读文件可能要几秒，锁外先算好，别让看板和别的派活陪等
+        # 代码卡 + 绑了项目的编程助手：进锁之前先用临时名开好副本（git 要几秒，别让别的派活和撤卡
+        # 陪等）。卡号要在锁里才取得到，取到再把副本改成正式名（两条改名命令，很快）
+        wt, wt_fail = worktrees.prepare(by, card, bool(card_cwd))
+        # 这张卡属于哪个项目记在卡上：盒子开的副本收掉以后按路径就认不出来了，任务页还要按项目筛
+        proj = projects.leader_project(by) if wt else (projects.for_path(card_cwd) if card_cwd else None)
+        # 仓库地图同理：起 git、读文件可能要几秒，锁外先算好（副本内容和路径叫什么无关，按临时路径画就行）
         repo_map_text: str | None = None
         if bool(config.settings().get("repo_map", False)) and (card.get("expected_output") or {}).get("kind") == "code":
             try:
-                repo_map_text = repomap.build(card.get("cwd") or st.get("cwd") or str(_default_workdir(station_id)))
+                repo_map_text = repomap.build(wt["temp"] if wt else card.get("cwd") or st.get("cwd")
+                                              or str(_default_workdir(station_id)))
             except Exception:
                 repo_map_text = ""
         with self.lock:
             dup = self._find_open(station_id, tasks.normalize_title(card))
             if dup:
+                if wt:
+                    worktrees.discard(wt)
                 return self._ack("already_running", i18n.t("ack.already_running", lg, sid=station_id, title=dup["title"],
                                                              state=dup["state"], at=dup["created_at"][11:16]),
                                  task_id=dup["id"], state=dup["state"])
             runner = self.runner_for(st)
             if runner is None:
+                if wt:
+                    worktrees.discard(wt)
                 return self._ack("no_runner", i18n.t("ack.no_runner", lg, sid=station_id,
                                                      client=st.get("client"), runner=st.get("runner")))
             task_id = self.store.next_task_id()
             card = dict(card)
             card.update(id=task_id, assignee=station_id, created_by=by, dispatcher=card.get("dispatcher") or by,
                         created_at=now_iso(), round=int(card.get("round") or 1), state="dispatched")
+            if proj:
+                card["project_id"] = proj["id"]
+            wt_warn = ""
+            if wt:
+                # 取到卡号了：副本改成正式名、路径写回卡，撞车检查、有提交检查、规矩、测试命令全按副本走
+                wt_warn = worktrees.adopt(wt, task_id, card)
+            elif wt_fail:
+                wt_warn = wt_fail
             if not card.get("cwd"):
                 # 卡上没写就用工位登记的；工位也没登记就给一个默认目录 data/work/<工位>（工作目录不该逼用户填）
                 card["cwd"] = st.get("cwd") or str(_default_workdir(station_id))
@@ -79,13 +101,14 @@ class AssignMixin:
             card["search_tools"] = bool(config.settings().get("search_tools", False))
             card["member_feedback"] = bool(config.settings().get("member_feedback", False))
             card["repo_map"] = bool(config.settings().get("repo_map", False))
-            # 定时任务工位（文件档）：先算交换文件里这张卡的长度，超了就不派（不写任何东西，也没建卡）
+            # 定时任务工位（文件档）：先算交换文件里这张卡的长度，超了就不派（不写任何东西，也没建卡；刚开的副本顺手收掉）
             prompt = self._member_prompt(st, task_id, card, repo_map_text)
             if runner.mode == "scheduled":
                 text = exchange.render_card(task_id, int(card["round"]), card.get("cwd") or "",
                                             tasks.card_dir(task_id) / "report.md", prompt,
                                             self.lang_of(station_id))
                 if len(text) > exchange.PROMPT_MAX_CHARS:
+                    worktrees.retract(self.store, task_id, card, station_id)
                     return self._ack("card_incomplete", i18n.t("ack.card_too_long", lg, n=len(text),
                                                                max=exchange.PROMPT_MAX_CHARS))
             path = tasks.write_card(task_id, card)
@@ -99,6 +122,11 @@ class AssignMixin:
             scenes.note_assign(self.store, task_id, station_id, card.get("goal"))   # 同一个 goal 10 分钟内 ≥ 2 张 → 站会
             # 撞车提醒（不拦）：两边都写了 files 才比路径；没写的、或同一个仓库里都要提交，另外说一声
             warnings = self._conflict_warnings(task_id, card)
+            if wt_warn:
+                warnings.append(wt_warn)
+            warn = self._project_warning(by, card.get("cwd") or "")
+            if warn:
+                warnings.append(warn)
             # 这只猫在歇着（额度用完 / 被限流 / 接口连不上 / 服务端出错）：卡排队等它回来
             if not self._rest_ok_to_start(st):
                 text = self.queue_text({"assignee": station_id, "card": {}})
@@ -125,6 +153,30 @@ class AssignMixin:
         if warnings:
             out["warnings"] = warnings
         return out
+    def _bind_project(self, by: str, cwd: str) -> None:
+        """编程助手还没绑项目、这次派的卡写了 cwd：自动绑到这个 cwd 的项目。"""
+        if not by or not cwd:
+            return
+        st = config.station(by)
+        if st is None or st.get("role") != "leader" or st.get("project"):
+            return
+        proj = projects.ensure(cwd)
+        if proj:
+            projects.bind_station(by, proj["id"])
+
+    def _project_warning(self, by: str, cwd: str) -> str:
+        """这张卡不在这个编程助手管的项目里：提醒一句，不拦。没写 cwd、用盒子默认目录的卡不算。"""
+        proj = projects.leader_project(by)
+        if proj is None or not cwd:
+            return ""
+        data = os.path.normcase(os.path.abspath(str(config.DATA)))
+        if os.path.normcase(os.path.abspath(cwd)).startswith(data):
+            return ""
+        other = projects.for_path(cwd)
+        if other is not None and other.get("id") == proj.get("id"):
+            return ""
+        return i18n.t("ev.warn_outside_project", self.lang(), root=proj.get("root") or "")
+
     @staticmethod
     def _member_prompt(st: dict, task_id: str, card: dict, repo_map_text: str | None = None) -> str:
         """给打工猫的说明：卡的内容 + 反馈 + （被打断过就）接着做。语言跟这个工位走。"""
@@ -161,6 +213,18 @@ class AssignMixin:
                     m = ""
             if m:
                 text += "\n\n## 仓库地图（自动生成，可能不全）\n" + m + "\n"
+        # 项目规矩现查：改了规矩，排队的卡开工时也用新的
+        proj = projects.for_path(card.get("cwd") or "")
+        if proj:
+            rules = list(proj.get("rules") or [])
+            if rules:
+                text += "\n\n## " + i18n.t("card.project.rules_title", lang) + "\n"
+                text += "\n".join("- " + str(r) for r in rules) + "\n"
+            if proj.get("test_cmd"):
+                text += "\n\n" + i18n.t("card.project.test_cmd", lang, cmd=proj["test_cmd"])
+            if card.get("worktree_by_box") and proj.get("prep_cmd"):
+                # 准备命令不在盒子里跑（会让派活等几分钟），猫在副本里自己跑；用联接共用主检出的依赖，收副本时会把它删掉
+                text += "\n\n" + i18n.t("card.project.prep_cmd", lang, cmd=proj["prep_cmd"])
         return text
     def _network_wait(self, st: dict, task_id: str) -> dict | None:
         """Pi 工位开工前先探一次接口地址（连不上就不开工，排队等接口）：
@@ -225,10 +289,15 @@ class AssignMixin:
         pending: list = []
         if take_notes and self._notes_pi(st):
             # 闲着时的留言等到这张卡真开工再拼上；排队、接口还没通的时候不标已读
-            prompt, pending = self._splice_pending_notes(st, prompt)
+            disp = str((self.store.get_task(task_id) or {}).get("dispatcher") or "")
+            prompt, pending = self._splice_pending_notes(st, prompt, task_id, disp)
         (d / "prompt.txt").write_text(prompt, encoding="utf-8")
         log_path = d / ("run-%d.log" % attempt)
         base = _git_head(card.get("cwd"))
+        snap = _git_config_snapshot(card.get("cwd"))
+        if snap is not None:
+            # 帮手要是自己改了这份配置（写 user.name / user.email），用户之后的提交会全署帮手的名：开工记摘要，收尾比对提醒
+            (d / ("gitcfg-%s.txt" % run_id)).write_text(snap[0] + "\n" + snap[1] + "\n", encoding="utf-8")
         lg = self.lang()
         try:
             handle = runner.start(task_id, run_id, card, prompt, log_path)
@@ -317,12 +386,12 @@ class AssignMixin:
         if s not in ("", "/"):
             s = s.rstrip("/")
         return s
-    @staticmethod
-    def _paths_overlap(a: str, b: str) -> bool:
-        """同一个路径，或一个是另一个的上级目录（pr103 含 pr103/a.txt，pr103-报告 不算）。"""
-        aa = a.replace("\\", "/")
-        bb = b.replace("\\", "/")
-        return aa == bb or aa.startswith(bb + "/") or bb.startswith(aa + "/")
+    def _is_dir_entry(self, cwd, rel: str) -> bool:
+        """这条 files 是目录吗：写法带斜杠结尾，或按这张卡的 cwd 解开在磁盘上是个目录。"""
+        s = str(rel or "").strip()
+        if s.endswith("/") or s.endswith("\\"):
+            return True
+        return os.path.isdir(self._abs_file(cwd, s))
     @staticmethod
     def _wants_commit(card) -> bool:
         gates = ((card or {}).get("acceptance") or {}).get("gates") or []
@@ -353,6 +422,7 @@ class AssignMixin:
         return out
     def _file_hits(self, new_raw, new_cwd, new_repo, old_raw, old_cwd, old_repo) -> list[str]:
         """两边都写了 files 时，撞上的路径（按首领写的样子，去重）。
+        只有两边都写了同一个具体文件才算撞：撞在目录上不算（一个写 tests/、一个写 tests/x.py 能一起干）。
         同一个 git 仓库（两个 worktree 也算）按仓库里的位置比，否则按各自 cwd 解开的绝对路径比。"""
         new_keys = self._file_keys(new_raw, new_cwd, new_repo)
         old_keys = self._file_keys(old_raw, old_cwd, old_repo)
@@ -360,8 +430,12 @@ class AssignMixin:
         hits: list[str] = []
         seen: set[str] = set()
         for nf, na, nr in new_keys:
+            if self._is_dir_entry(new_cwd, nf):
+                continue
             for of, oa, orp in old_keys:
-                if not self._paths_overlap(na, oa) and not (same_repo and self._paths_overlap(nr, orp)):
+                if self._is_dir_entry(old_cwd, of):
+                    continue
+                if na != oa and not (same_repo and nr and orp and nr == orp):
                     continue
                 for label in (nf, of):
                     show = self._show_file(label)
@@ -446,7 +520,7 @@ class AssignMixin:
                 busy.add(t["assignee"])          # 这只猫手上已经有一张在跑
             for t in waiting:
                 st = self.station(t["assignee"])
-                if st is None or not st.get("enabled", True):
+                if st is None or not st.get("enabled", True) or st.get("off_after"):
                     continue
                 runner = self.runner_for(st)
                 if runner is None or runner.mode == "scheduled":

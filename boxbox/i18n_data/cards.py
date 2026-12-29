@@ -11,6 +11,10 @@ ZH = {
     "card.acc_gates": "acceptance.gates 必须是数组",
     "card.on_accept": "on_accept.action 必须是 none / move / channel",
     "card.files": "files 必须是字符串列表（要改的文件或目录，相对仓库根）",
+    "card.allow_type": "allow 必须是字符串列表（要允许帮手做的事）",
+    "card.allow_bad": "allow 里只能写 {list}（写错了：{bad}）",
+    "card.no_test_type": "no_test 必须是字符串（写不跑项目测试的原因）",
+    "card.unknown_fields": "卡上有不认识的字段：{unknown}。能写的字段：{fields}",
     # 卡里给帮手的提醒（接着做）
     "card.resume.at": "刚才",
     "card.resume.interface": "【接着做】上次在 {at} 被模型接口打断（{why}），"
@@ -18,7 +22,13 @@ ZH = {
     "card.resume.interrupted": "【接着做】上次在 {at} 被打断，工作目录里的文件可能是你写了一半的，"
                             "先 git status / 看一眼再接着做（上一轮的对话记录还在，接着上面那条往下做）。",
     "card.notes.follow": "编程助手在你干活时留了言：{text}。处理完再按原来的要求把任务做完",
-    "card.notes.pending": "编程助手留了言，这个任务开工时先看：{text}",
+    "card.project.rules_title": "这个项目的规矩",
+    "card.project.test_cmd": "项目登记的测试命令：{cmd}。交之前先跑一遍，不过就不交，在回报里写清哪里不过",
+    "card.project.prep_cmd": "这是盒子给你开的副本，第一步先跑：{cmd}（装依赖这类）。"
+                             "不要用目录联接或符号链接去共用主检出的 node_modules 这类目录",
+    "card.notes.pending": "编程助手留了言，开工时先看：{text}",
+    "card.note.src": "{who} {time} 关于 {tid}：{text}",
+    "card.note.src_plain": "{who} {time}：{text}",
     "card.list_sep": "；",
     "tokens.note": "只记实测用量；查不到用量的帮手显示「不计」",
     "gates.not_object": "gates[{i}] 不是对象",
@@ -61,7 +71,10 @@ ZH = {
     "gate.commits.no_git": "找不到 git",
     "gate.commits.not_repo": "不是 git 仓库或还没有提交",
     "gate.commits.status_failed": "git status 失败",
-    "gate.commits.dirty": "工作树不干净",
+    "gate.commits.dirty": "工作树不干净：{list}",
+    "gate.commits.dirty_own": "没提交：{files}",
+    "gate.commits.dirty_other": "别的任务的改动，不要动：{files}",
+    "gate.commits.more": "等 {n} 个",
     "gate.commits.count_failed": "无法统计提交数",
     "gate.commits.too_few": "提交数 {n} 少于 {m}",
     "gate.json.parse_failed": "JSON 解析失败",
@@ -105,6 +118,10 @@ EN = {
     "card.acc_gates": "acceptance.gates must be a list",
     "card.on_accept": "on_accept.action must be none / move / channel",
     "card.files": "files must be a list of names (the files or folders to change, relative to the repo root)",
+    "card.allow_type": "allow must be a list of names (what the worker is allowed to do)",
+    "card.allow_bad": "allow only takes {list} (got: {bad})",
+    "card.no_test_type": "no_test must be a string (why the project test is skipped)",
+    "card.unknown_fields": "the card has fields the box does not know: {unknown}. Fields you can write: {fields}",
     # the note that tells a helper to carry on
     "card.resume.at": "just now",
     "card.resume.interface": "[Resume] The previous run was cut off by a model API error at {at} ({why}). "
@@ -113,7 +130,15 @@ EN = {
                                "run git status or take a look before you continue (the previous conversation is still there, so carry on from it).",
     "card.notes.follow": "The coding assistant left a note while you were working: {text}. "
                          "Handle it, then finish the task the way it was originally asked.",
-    "card.notes.pending": "The coding assistant left a note. Read it before you start this task: {text}",
+    "card.project.rules_title": "Rules of this project",
+    "card.project.test_cmd": "The project registered this test command: {cmd}. Run it before you hand the work "
+                              "back; if it fails, do not hand it back and say in your report what did not pass.",
+    "card.project.prep_cmd": "The box opened this copy for you. Run this first: {cmd} (dependencies and the like). "
+                             "Do not share node_modules or a similar folder with the main checkout through a "
+                             "directory junction or a symbolic link.",
+    "card.notes.pending": "The coding assistant left a note. Read it before you start: {text}",
+    "card.note.src": "{who} {time} about {tid}: {text}",
+    "card.note.src_plain": "{who} {time}: {text}",
     "card.list_sep": "; ",
     "tokens.note": "only measured usage is counted; a helper whose usage cannot be read shows \"not counted\"",
     "gates.not_object": "gates[{i}] is not an object",
@@ -157,7 +182,10 @@ EN = {
     "gate.commits.no_git": "git not found",
     "gate.commits.not_repo": "not a git repository, or no commit yet",
     "gate.commits.status_failed": "git status failed",
-    "gate.commits.dirty": "the working tree is not clean",
+    "gate.commits.dirty": "the working tree is not clean: {list}",
+    "gate.commits.dirty_own": "not committed: {files}",
+    "gate.commits.dirty_other": "changes from another task, do not touch: {files}",
+    "gate.commits.more": "and {n} more",
     "gate.commits.count_failed": "cannot count the commits",
     "gate.commits.too_few": "{n} commits, fewer than {m}",
     "gate.json.parse_failed": "the JSON does not parse",

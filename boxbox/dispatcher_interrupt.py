@@ -20,7 +20,8 @@ from .runners.pi import LOG_MARK
 
 
 class InterruptMixin:
-    INTERRUPT_WORD = {"worker_deleted": "why.worker_deleted", "reset_all": "why.station_gone"}
+    INTERRUPT_WORD = {"worker_deleted": "why.worker_deleted", "reset_all": "why.station_gone",
+                      "duty_off": "why.duty_off"}
     def interrupt_run(self, run_id: str, res: RunResult, why: str, kind: str) -> dict | None:
         """这一轮被打断了（不是做砸了）：run 收尾、卡记 interrupted、原因写清怎么来的。
         对话记录目录记在卡上（下次能接着做）；token 照常记在这一轮上。"""
@@ -210,6 +211,30 @@ class InterruptMixin:
             self.store.event("queued", text, sid, task_id)
             return {"ok": True, "code": "queued", "text": text, "task_id": task_id, "queued": True}
         return self._launch(st, runner, task_id, card, attempt=attempt)
+    def return_queued_tasks(self, station_id: str, why: str) -> list[dict]:
+        """排着（还没开工）的卡退回给派活的编程助手：卡记「退回待定」，首领那边收到一条消息。"""
+        lg = self.lang()
+        out = []
+        for t in self.store.list_tasks(state="queued"):
+            if t["assignee"] != station_id:
+                continue
+            self.store.update_task(t["id"], state="returned", returned_reason=why)
+            self.store.event("duty_returned", i18n.t("ev.duty_returned", lg, sid=station_id, title=t["title"]),
+                             str(t.get("dispatcher") or "") or station_id, t["id"], data={"station": station_id})
+            lid = str(t.get("dispatcher") or "") or config.leader_id()
+            if lid and lid != station_id:
+                self.store.post_message(station_id, lid, i18n.t("ack.duty_returned", lg, sid=station_id,
+                                                                 title=t["title"], tid=t["id"]))
+            out.append({"task_id": t["id"], "title": t["title"]})
+        return out
+    def go_off_duty(self, station_id: str) -> list[dict]:
+        """下岗：工位让出来，排着的卡退回给派活的编程助手。"""
+        lg = self.lang()
+        why = i18n.t("ev.duty_off_why", lg, sid=station_id)
+        out = self.return_queued_tasks(station_id, why)
+        config.set_duty(station_id, False)
+        self.store.event("duty_off", i18n.t("ev.duty_off", lg, sid=station_id), station_id)
+        return out
     def interrupt_station(self, station_id: str, cause: str = "worker_deleted") -> list[dict]:
         """结束这个工位所有在跑的进程（只这一只猫的），把它的 dispatched / running 卡记成 interrupted。
         返回 [{task_id, title}]。离线的工位没有进程可结束，卡照样记。"""

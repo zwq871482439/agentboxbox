@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import re
 import time
 
 from . import config, i18n, procjob
@@ -45,7 +46,7 @@ def limits() -> dict:
             "notool": n("stall_notool_s", 900), "hard": n("cmd_hard_s", 1800)}
 
 
-def feed(state: dict | None, ev: dict, now: str) -> dict:
+def feed(state: dict | None, ev: dict, now: str, cwd: str | None = None) -> dict:
     """一条 Pi 事件 → 最近一次动静。时间由调用方盖上（解析器自己不算钟）。"""
     st = dict(state or {})
     if not isinstance(ev, dict):
@@ -55,10 +56,10 @@ def feed(state: dict | None, ev: dict, now: str) -> dict:
         st["last_model_at"] = now
         return st
     if et == "message_end":
-        _message_end(st, ev.get("message"), now)
+        _message_end(st, ev.get("message"), now, cwd)
         return st
     if et == "tool_execution_start":
-        _open_tool(st, ev.get("toolName"), ev.get("args"), now)
+        _open_tool(st, ev.get("toolName"), ev.get("args"), now, cwd)
         return st
     if et == "tool_execution_update":
         _output(st, ev.get("partialResult"), now)
@@ -141,7 +142,11 @@ def explain(run: dict, lang: str) -> str:
     recent = i18n.t("stall.recent", lang, tool=str(run.get("last_tool") or "—"),
                     at=_stamp_hhmm(str(run.get("last_tool_at") or "")), cmd=cmd,
                     line=str(run.get("last_tool_out") or "—"))
-    return i18n.t("stall.report", lang, head=head, recent=recent, kids=_kids(run, lang))
+    text = i18n.t("stall.report", lang, head=head, recent=recent, kids=_kids(run, lang))
+    if kind == "quiet":
+        # 命令开着的时候才提示怎么叫停：模型没回、没调工具那两种没有命令可停
+        text += " " + i18n.t("stall.report.stop", lang)
+    return text
 
 
 def hard_why(run: dict, decision: dict, lang: str) -> str:
@@ -204,7 +209,7 @@ def _kids_rows(run: dict) -> list:
     return rows
 
 
-def _message_end(st: dict, message, now: str) -> None:
+def _message_end(st: dict, message, now: str, cwd: str | None = None) -> None:
     if not isinstance(message, dict):
         return
     role = message.get("role")
@@ -213,7 +218,7 @@ def _message_end(st: dict, message, now: str) -> None:
         calls = [b for b in (message.get("content") or []) if isinstance(b, dict) and b.get("type") == "toolCall"]
         if calls:
             last = calls[-1]
-            _open_tool(st, last.get("name"), last.get("arguments"), now)
+            _open_tool(st, last.get("name"), last.get("arguments"), now, cwd)
         elif st.get("tool_open") in _OPEN:
             # 模型已经接着说话，上一条命令算结束（没有单独的结束事件时的兜底）
             st["tool_open"] = ""
@@ -225,9 +230,10 @@ def _message_end(st: dict, message, now: str) -> None:
         st["last_tool_end_at"] = now
 
 
-def _open_tool(st: dict, name, args, now: str) -> None:
+def _open_tool(st: dict, name, args, now: str, cwd: str | None = None) -> None:
     st["last_tool"] = (str(name or "").strip() or "tool")[:40]
-    st["last_tool_cmd"] = _cmd(args)[:120]
+    # 先去掉开头的 cd 到本次工作目录（它太长会把真正在跑的命令挤出 120 字），再截断
+    st["last_tool_cmd"] = _strip_cd(_cmd(args), cwd)[:120]
     st["last_tool_at"] = now
     st["last_output_at"] = now
     st["last_tool_out"] = ""
@@ -258,6 +264,49 @@ def _cmd(args) -> str:
 
 def _one(text: str) -> str:
     return " ".join(str(text).split())
+
+
+_CD_START = re.compile(r"^cd(?=[ \t])", re.IGNORECASE)
+
+
+def _strip_cd(cmd: str, cwd: str | None) -> str:
+    """命令开头是「cd 到本次工作目录」时去掉这段，后面的命令才看得见。"""
+    if not cmd or not cwd:
+        return cmd
+    text = cmd.strip()
+    if not _CD_START.match(text):
+        return cmd
+    rest = text[2:].lstrip()
+    if rest[:2].lower() == "/d" and (len(rest) == 2 or rest[2] in " \t"):
+        rest = rest[2:].lstrip()
+    if rest[:1] in ("'", '"'):
+        quote = rest[0]
+        end = rest.find(quote, 1)
+        if end < 0:
+            return cmd
+        path, tail = rest[1:end], rest[end + 1:]
+    else:
+        cut = re.search(r"&&|;", rest)
+        if cut is None:
+            return cmd
+        path, tail = rest[:cut.start()], rest[cut.start():]
+    tail = tail.lstrip()
+    if not (tail.startswith("&&") or tail.startswith(";")):
+        return cmd
+    if _norm_path(path) != _norm_path(cwd):
+        return cmd
+    return tail[2:].lstrip() if tail.startswith("&&") else tail[1:].lstrip()
+
+
+def _norm_path(path: str) -> str:
+    """比路径：去引号、反斜杠换 /、去结尾 /、不分大小写，/c/xxx 当 c:/xxx。"""
+    p = str(path or "").strip().strip("\"'").replace("\\", "/")
+    while len(p) > 1 and p.endswith("/"):
+        p = p[:-1]
+    p = p.lower()
+    if len(p) > 2 and p[0] == "/" and p[2] == "/":
+        p = p[1] + ":/" + p[3:]
+    return p
 
 
 def _last_line(obj) -> str:

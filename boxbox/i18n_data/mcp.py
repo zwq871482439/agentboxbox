@@ -27,6 +27,8 @@ ZH = {
                         "{\"check\":\"commits\",\"min\":1}（只能用在 git 仓库里，要求工作树干净）/ "
                         "{\"check\":\"command\",\"name\":\"unittest\"}（用户在设置里登记过的命令）",
     "mcp.assign.files": "这个任务打算改的文件或目录（相对 cwd）；几个帮手并行时盒子靠它提醒撞车",
+    "mcp.assign.allow": "允许帮手做哪几件危险的事：push（推送代码）、pr（开 PR）；不写盒子会拦下来",
+    "mcp.assign.no_test": "这个任务不跑项目测试（写不跑的原因，比如「只改文档」）；项目登记了测试命令时才用得上",
     "mcp.review": "确认一个任务：accept 通过并完成；return 退回重做并自动重派下一轮（note 写进 returned_reason）。"
                   "只有派这个任务的编程助手能调。可选 feedback：给这个帮手以后每个任务都要守的一条约束（≤120 字，"
                   "写哪里偏了 + 下次怎么做）；用户在设置里打开了才会记。",
@@ -35,8 +37,19 @@ ZH = {
                    "盒子会停掉帮手和它起的所有程序。只有派这个任务的编程助手能调。"
                    "redispatch 可以再带 station，改派给另一个帮手，任务号不变。",
     "mcp.resolve.station": "改派给哪个帮手（不填就还是原来那个）。任务号不变",
+    "mcp.stop_command": "帮手的命令卡住时叫停那条命令：只结束这一轮正在跑的那条命令（帮手底下的子进程），"
+                        "帮手本身不动，Pi 看到命令失败会接着干。只有派出这个任务的编程助手能调。",
     "mcp.report": "帮手上报：heartbeat / done / blocked / issue，附一句 summary。同一轮同状态只记一次。",
-    "mcp.post": "给另一个帮手的本机收件箱留一句话。",
+    "mcp.post": "给另一个帮手的本机收件箱留一句话。收下不等于对方在线，不能拿来测连通；"
+                "查自己是谁、别的编程助手连没连上看 get_briefing。",
+    "mcp.post.task_id": "这条留言是关于哪张卡的（不填就让盒子自己挑）",
+    "mcp.project": "管你绑着的项目：看项目根目录、规矩、测试命令和准备命令，加减规矩，登记测试命令。"
+                   "规矩是这个项目每张卡都要守的短句，盒子会自动带进这个项目的卡；"
+                   "测试命令登记了以后，代码任务交回时盒子会跑。",
+    "mcp.project.action": "show 看项目 / add_rule 加一条规矩 / remove_rule 删第几条规矩 / "
+                          "set_test_cmd 登记测试命令 / set_prep_cmd 登记准备命令",
+    "mcp.project.text": "规矩那句话或命令（add_rule / set_test_cmd / set_prep_cmd 用）",
+    "mcp.project.index": "第几条规矩（remove_rule 用，从 1 数）",
     "mcp.read_inbox": "读自己收件箱里的未读留言并标已读。",
     "mcp.wait_for_update": "挂着等帮手做完任务：等做完了待确认 / 失败 / 退回重做 / 卡住 / 留言，一有动静就立刻返回。"
                            "timeout_s 是最多等多少秒（默认 45，最多 100，最少 1）。"
@@ -69,6 +82,7 @@ ZH = {
                                 "没确认不要说「做完了」。",
     "mcp.no_station": "连接设置里没写名字（URL 要带 ?station=名字）。到帮手页点编程助手工牌上的「叫醒」重新复制那段话。",
     "mcp.core_unreachable": "连不上猫猫盒子（agentboxbox）：{err}（先打开猫猫盒子）",
+    "mcp.box_closed": "猫猫盒子没开：打开后再说一遍，不用重启编程软件。",
     "mcp.bad_args_type": "{tool} 的参数得是一组字段，不能是别的样子。",
     "mcp.no_fields": "（无）",
     "mcp.unknown_fields": "不认识这些字段：{unknown}。{tool} 能收的字段：{fields}。",
@@ -112,6 +126,8 @@ EN = {
                         "{\"check\":\"command\",\"name\":\"unittest\"} (a command the user registered in Settings)",
     "mcp.assign.files": "The files or folders this task is going to change (relative to cwd); the box uses it to warn "
                         "about helpers working on the same files",
+    "mcp.assign.allow": "Which risky things the worker may do: push (push code), pr (open a PR); without it the box blocks them",
+    "mcp.assign.no_test": "Do not run the project test for this task (say why, e.g. \"docs only\"); only used when the project has a test command",
     "mcp.review": "Confirm one task: accept passes it and finishes it; return sends it back and hands off the next round "
                   "automatically (the note goes into returned_reason). Only the coding assistant that handed off the task may "
                   "call it. Optional feedback: one rule this helper has to keep for every later task (≤120 characters: what "
@@ -124,9 +140,23 @@ EN = {
                    "may call it. redispatch may also include station, to give the same task to another helper; "
                    "the task number stays the same.",
     "mcp.resolve.station": "Which helper to move the task to (leave it out to keep the same one). The task number stays the same",
+    "mcp.stop_command": "Stop the command a helper is stuck on: only the command running in this round ends (the "
+                        "processes under the helper), the helper itself keeps running and carries on after the command "
+                        "fails. Only the coding assistant that handed off the task may call it.",
     "mcp.report": "The helper reports: heartbeat / done / blocked / issue, with a one-line summary. The same status in "
                   "the same round is only recorded once.",
-    "mcp.post": "Leave a note in another helper's local inbox.",
+    "mcp.post": "Leave a note in another helper's local inbox. A note being taken does not mean the other side is "
+                "online, so it cannot be used to test the connection; call get_briefing to see who you are and "
+                "whether the other coding assistants are connected.",
+    "mcp.post.task_id": "Which card this note is about (leave it out and the box picks one)",
+    "mcp.project": "Manage the project you are bound to: see its root folder, rules, test command and prepare command, "
+                   "add or remove rules, and register the test command. A rule is a short sentence every card of "
+                   "this project has to follow; the box adds it to the cards of this project by itself. "
+                   "Once the test command is registered, the box runs it when a code card is handed back.",
+    "mcp.project.action": "show to see the project / add_rule to add a rule / remove_rule to remove the rule with that "
+                          "number / set_test_cmd to register the test command / set_prep_cmd to register the prepare command",
+    "mcp.project.text": "The rule sentence or the command (for add_rule / set_test_cmd / set_prep_cmd)",
+    "mcp.project.index": "Which rule (for remove_rule, counted from 1)",
     "mcp.read_inbox": "Read the unread notes in your own inbox and mark them read.",
     "mcp.wait_for_update": "Wait for the helpers to finish a task: it returns as soon as a task is done and waiting for "
                            "confirmation / fails / is sent back / is stuck / a note arrives. timeout_s is how long to wait at "
@@ -171,6 +201,7 @@ EN = {
     "mcp.no_station": "The connection has no name (the URL needs ?station=name). On the Helpers page, click "
                        "“Wake” on your coding assistant's badge and copy the text again.",
     "mcp.core_unreachable": "agentboxbox isn't running ({err}); open it first",
+    "mcp.box_closed": "agentboxbox isn't open. Open it and ask again; no need to restart your coding app.",
     "mcp.bad_args_type": "{tool} arguments have to be a set of fields.",
     "mcp.no_fields": "(none)",
     "mcp.unknown_fields": "Unknown fields: {unknown}. Fields {tool} accepts: {fields}.",

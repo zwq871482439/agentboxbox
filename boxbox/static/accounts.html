@@ -1,0 +1,59 @@
+<!-- 账号页 (/accounts)：账号 = 一个模型平台 + 一把 key，好几个帮手可以共用。
+     和帮手页（/stations）一样的米白像素风：共用 stations.css、pixelpage.css 和顶栏。 -->
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="ac.title">账号 · 猫猫盒子</title>
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/stations.css">
+<link rel="stylesheet" href="/static/pixelpage.css">
+<script src="/static/i18n.js"></script>
+<script src="/static/i18n-accounts.js"></script>
+<script src="/static/util.js"></script>
+<script src="/static/topbar.js" defer></script>
+<script src="/static/acct-dialog.js"></script>
+<style>
+/* 账号页只多两块自己的排版：账号一块一块排开，块里是 key / 额度 / 谁在用。 */
+.acct-panel{margin-bottom:18px}
+.acct-row{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px dashed var(--line);font-size:13.5px}
+.acct-row:last-child{border-bottom:0}
+.acct-row .lb{flex:none;width:56px;color:var(--dim);font-size:12.5px}
+.acct-row .d{color:var(--ink);word-break:break-all}
+.acct-row .d.dim{color:var(--dim)}
+.acct-row .sp{flex:1}
+.acct-users{line-height:1.9}
+</style>
+</head>
+<body class="px-page">
+<header id="bx-top"></header>
+<div class="wrap">
+
+  <div class="pagehead">
+    <div class="head-l">
+      <div>
+        <h1 data-i18n="ac.h1">账号</h1>
+        <p class="sub" id="ac-count"></p>
+      </div>
+    </div>
+    <div class="headbtns">
+      <button class="btn" id="ac-add" type="button" data-i18n="ac.add">＋ 加账号</button>
+    </div>
+  </div>
+
+  <div class="msg fail" id="ac-msg" hidden></div>
+
+  <div id="ac-list"></div>
+
+  <div class="empty" id="ac-empty" hidden>
+    <p data-i18n="ac.empty">还没有账号。先加一个账号，好几个帮手就能共用它。</p>
+  </div>
+
+</div>
+
+<script src="/static/accounts.js"></script>
+</body>
+</html>

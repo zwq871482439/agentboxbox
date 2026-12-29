@@ -1,9 +1,10 @@
 """收尾：卡跑完了怎么记账。"""
 from __future__ import annotations
 
+import datetime as _dt
 import json
 
-from . import classify, delivery, exchange, fail_why, gates, i18n, pi_catalog, tasks, tmpdir
+from . import classify, delivery, exchange, fail_why, gates, i18n, pi_catalog, project_test, tasks, tmpdir, worktrees
 from .dispatcher_const import (
     IFACE_RETRIES,
     IFACE_WHY,
@@ -17,9 +18,26 @@ from .dispatcher_const import (
     WAIT_REASON_KEY,
     WAIT_REST,
 )
-from .dispatcher_util import _every_min, _git_head, _hhmm, _who
+from .dispatcher_util import _every_min, _git_config_user_digest, _git_head, _hhmm, _mins_since, _who
 from .runners import RunResult
-from .store import now_iso
+from .store import ENDED_STATES, now_iso
+
+# 编程助手十分钟内来过就算连着（超过就当没人会看到留言）
+LEADER_ONLINE_MIN = 10
+
+
+def leader_link(store, station_id: str) -> tuple[str, int]:
+    """编程助手跟盒子的连接状态：online（刚来过）、never（从没连上过）、stale（很久没来）。
+    返回 (状态, 断了多少小时)。"""
+    row = (store.station_states() or {}).get(station_id) or {}
+    first = str(row.get("first_seen") or "")
+    last = str(row.get("last_seen") or "")
+    if not first and not last:
+        return "never", 0
+    mins = _mins_since(last, default=-1.0) if last else -1.0
+    if mins >= 0 and mins <= LEADER_ONLINE_MIN:
+        return "online", 0
+    return "stale", max(0, int(mins // 60)) if mins >= 0 else 0
 
 
 def _json_obj(ev: dict) -> dict:
@@ -30,8 +48,21 @@ def _json_obj(ev: dict) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _note_text(notes: list) -> str:
-    return "\n".join(str(n.get("text") or "") for n in notes)
+def _note_text(notes: list, lg: str = "", source: bool = False) -> str:
+    """每条留言前面写来源：谁、几点、关于哪张卡（没绑卡的不写「关于」）。"""
+    if not source:
+        return "\n".join(str(n.get("text") or "") for n in notes)
+    out = []
+    for n in notes:
+        who = str(n.get("sender") or "")
+        when = _hhmm(n.get("at"))
+        tid = str(n.get("task_id") or "")
+        body = str(n.get("text") or "")
+        if tid:
+            out.append(i18n.t("card.note.src", lg, who=who, time=when, tid=tid, text=body))
+        else:
+            out.append(i18n.t("card.note.src_plain", lg, who=who, time=when, text=body))
+    return "\n".join(out)
 
 
 class FinishMixin:
@@ -59,6 +90,7 @@ class FinishMixin:
         self._quota_after_run(run["station"])
         self.start_ready_queued()   # 这张卡结束（交付 / 失败）了：同服务商排队的下一张自动开工
         if t is None or failed:
+            self._duty_off_after(run["station"])   # 说好「做完再下」的：这张收尾了就下岗
             return
         if t["state"] in ("dispatched", "running"):
             self._reset_rest_tries(run["station"])   # 干成了：歇着的退避次数清零
@@ -67,24 +99,93 @@ class FinishMixin:
                                                   suspect=i18n.t("ev.delivered.suspect", self.lang()) if res.status == "suspect" else ""),
                              run["station"], t["id"])
             self._after_delivered(t["id"])
+    def _duty_off_after(self, station_id: str) -> None:
+        """派活时说「做完再下」：这张卡一收尾就让这只猫下岗（工位让出来，排着的卡退回）。"""
+        st = self.station(station_id)
+        if not st or not st.get("off_after"):
+            return
+        self.go_off_duty(station_id)
     def _notes_pi(self, st: dict | None) -> bool:
         """Pi 一次性开工才由盒子代转留言。会话模式的猫自己会读收件箱。"""
         return bool(st) and st.get("client") == "pi" and st.get("runner") == "once"
-    def note_receipt(self, receiver: str, lang: str) -> str:
-        """post 的回执：说清楚对方什么时候能看到，不说已经送到。"""
+    def note_receipt(self, receiver: str, lang: str, task_id: str = "", state: str = "", sender: str = "") -> str:
+        """post 的回执：说清楚绑到哪张卡上、对方什么时候能看到，不说已经投递。"""
+        if task_id and state in ENDED_STATES:
+            return i18n.t("tool.posted_ended", lang, tid=task_id)
         st = self.station(receiver) or {}
+        if (st.get("role") or "member") != "member":
+            # 编程助手不领活：留言只有它下次调盒子时才看得到，回执得说实话
+            kind, hours = leader_link(self.store, receiver)
+            if kind == "online":
+                return i18n.t("tool.posted_online", lang, sid=receiver)
+            if kind == "never":
+                return i18n.t("tool.posted_never", lang, sid=receiver, me=sender or receiver)
+            return i18n.t("tool.posted_stale", lang, sid=receiver, hours=hours, me=sender or receiver)
+        if task_id:
+            if state in ("dispatched", "running") and self._notes_pi(st):
+                return i18n.t("tool.posted_running", lang, sid=receiver, tid=task_id)
+            return i18n.t("tool.posted_task", lang, sid=receiver, tid=task_id)
         if not self._notes_pi(st):
             return i18n.t("tool.posted_inbox", lang, sid=receiver)
-        for row in self.store.list_tasks(state="dispatched,running"):
-            if row["assignee"] == receiver:
-                return i18n.t("tool.posted_running", lang, sid=receiver, tid=row["id"])
         return i18n.t("tool.posted_next", lang, sid=receiver)
-    def _splice_pending_notes(self, st: dict, prompt: str) -> tuple[str, list]:
-        """闲着时的留言拼到说明末尾。先不标已读：进程没拉起来就还留在收件箱。"""
-        notes = self.store.unread_messages(st["id"])
+    def bind_note_task(self, sender: str, receiver: str, want: str = "") -> tuple[str, str]:
+        """留言绑哪张卡：写明的就用写明的；没写就找收信人手上正在做、又是这个编程助手派的那张；
+        再退一步找这两人之间最近的一张。返回 (卡号, 状态)。"""
+        if want:
+            t = self.store.get_task(want)
+            if not t:
+                return "", ""
+            if t.get("assignee") != receiver:
+                return "", "not_mine"
+            return t["id"], str(t.get("state") or "")
+        row = self.store.running_task_of(receiver, sender)
+        if row:
+            return row["id"], str(row.get("state") or "")
+        row = self.store.recent_task_between(sender, receiver)
+        if row:
+            return row["id"], str(row.get("state") or "")
+        return "", ""
+    def post_note(self, sender: str, receiver: str, text: str, want: str = "") -> dict:
+        """给帮手留话：绑到一张卡上（没写就自己挑），回执说清绑到哪张卡。
+        绑到的卡已经收尾了：这条不记下，回执直说送不到。"""
+        lg = self.lang_of(sender)
+        if sender == receiver:
+            return {"ok": False, "code": "self_note", "text": i18n.t("tool.posted_self", lg)}
+        tid, state = self.bind_note_task(sender, receiver, want)
+        if want and not tid:
+            if state == "not_mine":
+                return {"ok": False, "code": "not_mine",
+                        "text": i18n.t("tool.task_not_receiver", lg, tid=want, sid=receiver)}
+            return {"ok": False, "code": "no_task", "text": i18n.t("tool.no_task", lg)}
+        if tid and state in ENDED_STATES:
+            return {"ok": False, "code": "task_ended", "text": self.note_receipt(receiver, lg, tid, state, sender)}
+        self.store.post_message(sender, receiver, text, tid or None)
+        self.store.event("post", i18n.t("ev.post", lg, by=sender, to=receiver), sender, data={"to": receiver})
+        receipt = self.note_receipt(receiver, lg, tid, state, sender)
+        hint = self._dup_note_hint(sender, text)
+        if hint:
+            receipt += " " + hint
+        return {"ok": True, "text": receipt}
+    def _dup_note_hint(self, sender: str, text: str) -> str:
+        """同一句话在一天里发给好几个帮手：提醒记成项目规矩。"""
+        if not text.strip():
+            return ""
+        st = self.station(sender) or {}
+        if (st.get("role") or "member") != "leader":
+            return ""
+        since = (_dt.datetime.now().astimezone() - _dt.timedelta(hours=24)).isoformat(timespec="seconds")
+        rows = self.store.notes_like(sender, text, since)
+        if len({str(r.get("receiver") or "") for r in rows}) < 2:
+            return ""
+        return i18n.t("tool.posted_dup", self.lang_of(sender))
+    def _splice_pending_notes(self, st: dict, prompt: str, task_id: str = "", dispatcher: str = "") -> tuple[str, list]:
+        """闲着的留言拼到说明末尾：只拼这张卡该看的（绑在它上面的、没绑卡又是这个派活人留的）。
+        先不标已读：进程没拉起来就还留在收件箱里。"""
+        notes = self.store.task_notes(st["id"], task_id, dispatcher)
         if not notes:
             return prompt, []
-        extra = i18n.t("card.notes.pending", self.lang_of(st["id"]), text=_note_text(notes))
+        lg = self.lang_of(st["id"])
+        extra = i18n.t("card.notes.pending", lg, text=_note_text(notes, lg, source=True))
         return prompt + "\n\n" + extra, notes
     def _note_follow_count(self, t: dict) -> int:
         rnd = int(t.get("round") or 1)
@@ -98,7 +199,8 @@ class FinishMixin:
         这一轮的运行已经收掉时返回 True，调用方不要再按交回记账。"""
         if self._note_follow_count(t) >= NOTE_FOLLOW_MAX:
             return False
-        notes = self.store.unread_messages(run["station"], since=str(run.get("started") or ""))
+        notes = self.store.task_notes(run["station"], t["id"], str(t.get("dispatcher") or ""),
+                                     since=str(run.get("started") or ""))
         if not notes:
             return False
         st = self.station(run["station"])
@@ -124,7 +226,8 @@ class FinishMixin:
         """这一轮已经接满两次：剩下的留言不再跟，交回时在待办里告诉首领。"""
         if self._note_follow_count(t) < NOTE_FOLLOW_MAX:
             return
-        notes = self.store.unread_messages(run["station"], since=str(run.get("started") or ""))
+        notes = self.store.task_notes(run["station"], t["id"], str(t.get("dispatcher") or ""),
+                                     since=str(run.get("started") or ""))
         if not notes:
             return
         texts = [str(n.get("text") or "") for n in notes]
@@ -265,6 +368,8 @@ class FinishMixin:
         self.handles.pop(run_id, None)
         self.run_owners.pop(run_id, None)
         self.store.station_touch(run["station"], state="idle", task_id=None, since=now_iso())
+        self._warn_git_config(run_id, run)
+        self._note_guard_blocks(run)
         if task_failed:
             # 密钥不对 / 模型 id 不存在不会自己好：工位退出可派名单，待办写明是配置问题。
             # 其余：调过工具的写清断在哪；一个工具都没调的照旧（有错误信息用它，没有就写被结束、退出码多少）
@@ -289,6 +394,45 @@ class FinishMixin:
             self.store.update_task(run["task_id"], state="failed", returned_reason=why)
             self.store.event("failed", text, run["station"], run["task_id"], data=data)
         self._maybe_write_idle(run["station"], run["task_id"])
+    def _warn_git_config(self, run_id: str, run: dict) -> None:
+        """开工时记下的仓库 git 配置里 [user] 一节的摘要和现在不一样 → 记一条事件，
+        交付单「需要谁做什么」里带提醒。
+        只比身份那一节：分支、远端那些节开副本、切分支就会变，跟这事无关。
+        没记过（不是 git 仓库 / 老卡）、配置文件现在读不到 → 都不做。"""
+        try:
+            path, was = (tasks.card_dir(run["task_id"]) / ("gitcfg-%s.txt" % run_id)).read_text(
+                encoding="utf-8").splitlines()[:2]
+        except (OSError, ValueError):
+            return
+        if not was.startswith("user:"):
+            return          # 老版本记的是整份文件的摘要，比不了：宁可不报，也不误报
+        now = _git_config_user_digest(path)
+        if now is not None and now != was:
+            self.store.event("git_config_changed", i18n.t("delivery.gitcfg", self.lang(), path=path),
+                             run["station"], run["task_id"], data={"path": path})
+    def _note_guard_blocks(self, run: dict) -> None:
+        """护栏拦下的命令：一条一条记成事件，交付单里列出来（用户要知道盒子替它拦了什么）。"""
+        try:
+            lines = tasks.guard_log_path(run["task_id"], run["run_id"]).read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return
+        lg = self.lang()
+        for line in lines:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                data = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(data, dict):
+                continue
+            kind = str(data.get("kind") or "")
+            cmd = classify.mask(str(data.get("command") or ""))[:160]
+            what = i18n.t("guard.kind." + kind, lg) if kind else ""
+            self.store.event("guard_blocked", i18n.t("ev.guard_blocked", lg, what=what, cmd=cmd),
+                             run["station"], run["task_id"], data={"kind": kind, "command": cmd})
+
     def _quota_after_run(self, station_id: str) -> None:
         """工位设了「每轮跑完查一次」→ 起线程查余量，不阻塞收尾。坏了不影响派活。"""
         try:
@@ -315,8 +459,61 @@ class FinishMixin:
             exchange.write_current(self.store, station_id,
                                     exchange.render_idle(exchange.next_hhmm(_every_min(st)), self.lang_of(station_id)))
     def _after_delivered(self, task_id: str) -> None:
+        """delivered → 项目测试（代码卡 + 项目登记了命令）→ gates → review per the card.
+
+        项目测试要跑好几分钟，不能在交回的这个线程里跑（看门狗线程也在这儿跑）：排进后台队列，
+        跑完由 _project_test_done 接回原来的流程。"""
+        t = self.store.get_task(task_id)
+        if t is None:
+            return
+        if project_test.enqueue(self, task_id):
+            return          # 排队去了：跑完再回来
+        self._deliver_review(task_id)
+
+    def resume_delivered(self) -> int:
+        """上次退出时停在「交回了、在等项目测试 / 自动检查」的卡（队列只在内存里）：重新走一遍交回后的流程。"""
+        ids = [t["id"] for t in self.store.list_tasks(state="delivered", limit=1000)]
+        for tid in ids:
+            try:
+                self._after_delivered(tid)
+            except Exception:  # noqa: BLE001 - 一张卡接不上不能挡着别的卡
+                pass
+        return len(ids)
+
+    def _project_test_done(self, task_id: str, res: dict) -> None:
+        """项目测试跑完了：过了照原流程往下走（自动检查、验收），不过自动退回给帮手。
+
+        回到原流程前拿调度器的锁，并重新读一遍卡的状态：等的时候被撤掉 / 打回了就什么都不做。
+        自动检查可能跑好几分钟，不占着调度锁（不然别的卡派不出去）。"""
+        with self.lock:
+            t = self.store.get_task(task_id)
+            if t is None or t["state"] != "delivered":
+                return      # 等的时候被撤掉 / 打回了：什么都不做
+            if int(t.get("round") or 1) != int(res.get("round") or 1):
+                return      # 这一轮已经翻篇了：结果不算数
+        lg = self.lang()
+        cmd = str(res.get("cmd") or "")
+        if res.get("status") == "pass":
+            self._deliver_review(task_id)   # 自己再读一遍卡的状态：中间被撤掉就不往下走
+            return
+        reason = i18n.t("ack.project_test_timeout" if res.get("status") == "timeout"
+                         else "ack.project_test_fail", lg, cmd=cmd, code=res.get("exit"))
+        out = [str(x) for x in (res.get("output") or [])][-20:]
+        if out:
+            reason += "\n" + "\n".join(out)
+        with self.lock:
+            t = self.store.get_task(task_id)
+            if t is None or t["state"] != "delivered":
+                return      # 这中间被撤掉 / 打回了：什么都不做
+            self.store.event("project_test_fail", i18n.t("ev.project_test_fail", lg, cmd=cmd),
+                             t["assignee"], task_id)
+            self._return_task(t, reason, by=i18n.t("ack.project_test_by", lg))
+
+    def _deliver_review(self, task_id: str) -> None:
         """delivered → gates (free, §3.1.1) → review per the card. Any failed gate auto-returns without the leader."""
         t = self.store.get_task(task_id)
+        if t is None or t["state"] != "delivered":
+            return      # 等自动检查的时候卡被撤掉 / 打回了：什么都不做
         card = t.get("card") or {}
         lg = self.lang()
         results = self._run_gates(t)
@@ -342,9 +539,15 @@ class FinishMixin:
         else:
             self.store.update_task(task_id, state="reviewing")
             text = i18n.t("ev.reviewing", lg, who=t["dispatcher"] if review == "leader" else review)
+            if card.get("worktree_by_box"):
+                # 盒子开的副本：交回时告诉编程助手分支在哪，合不合由它定（分支改不了名时真名记在卡上）
+                text += "\n" + i18n.t("delivery.worktree", lg, branch=str(card.get("worktree_branch")
+                                                                        or worktrees.branch(task_id)),
+                                      path=str(card.get("cwd") or ""))
             self.store.event("reviewing", text + "\n\n" + handoff, t["assignee"], task_id,
                              data={"who": "user" if review == "user" else "leader", "delivery": handoff})   # 首页按 who=user 筛
         self._maybe_write_idle(t["assignee"], task_id)   # 文件档：交付后交换文件改写我活（质检打回重排的话上面已重写新卡，这里会跳过）
+        self._duty_off_after(t["assignee"])   # 说好「做完再下」的：交回了就下岗
     def _run_gates(self, t: dict) -> list:
         card = t.get("card") or {}
         if not (card.get("acceptance") or {}).get("gates"):
@@ -424,3 +627,4 @@ class FinishMixin:
                                         oa=i18n.t("ev.done_oa", self.lang(), a=oa.get("action")) if oa.get("action", "none") != "none" else ""),
                          t["assignee"], task_id, data={"delivery": handoff} if handoff else None)
         tmpdir.remove_card(task_id)          # 验收通过：这张卡的临时目录没用了，马上清
+        worktrees.release(self.store, task_id, t.get("card") or {}, t.get("assignee") or "")

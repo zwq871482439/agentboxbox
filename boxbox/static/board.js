@@ -45,16 +45,13 @@
     if (m) return m[1];
     return String(r);
   }
-  function schedAgo(iso) {
-    if (!iso) { return T("bd.sched.never"); }
-    var t = new Date().getTime() - new Date(iso).getTime();
-    if (isNaN(t)) { return T("bd.sched.never"); }
-    return T("bd.sched.ago", { n: Math.max(0, Math.round(t / 60000)) });
-  }
   function stateBadge(t) {
     var s = typeof t === "string" ? t : (t && t.state);
     var c = STATE_CLS[s] ? " " + STATE_CLS[s] : "";
-    return '<span class="badge' + c + '">' + esc(taskStateWord(t)) + "</span>";
+    var word = esc(taskStateWord(t));
+    var r = (t && typeof t === "object") ? t.round : null;   /* 第几轮大于 1 写进状态，表格里不再单开一列 */
+    if (r && r > 1) { word += " " + esc(T("bd.roundTag", { n: r })); }
+    return '<span class="badge' + c + '">' + word + "</span>";
   }
   function roleWord(r) {
     if (r === "leader") { return T("bd.role.leader"); }
@@ -67,43 +64,11 @@
     return w === key ? T("bd.exitOther", { v: v }) : w;
   }
 
-  var S = { meta: null, stations: [], todo: null, tasks: [], tokens: null, eff: null, doctor: null, down: true, stamp: "—",
+  var S = { stations: [], todo: null, tasks: [], tokens: null, eff: null, doctor: null,
             stationDefs: null, defsReq: null };
   var openKeys = {};       /* 记住折叠区展开状态 */
   var detail = null;       /* {kind:'task'|'station', id, data} */
   var busy = false;
-
-  /* ---------- 工位 ---------- */
-  function renderStations() {
-    var box = $("#stations");
-    var list = S.stations || [];
-    $("#stN").textContent = list.length ? T("bd.st.count", { n: list.length }) : "";
-    if (!list.length) { box.innerHTML = '<div class="empty">' + esc(T("bd.st.empty")) + "</div>"; return; }
-    box.innerHTML = list.map(function (s) {
-      /* 待定时任务 / 在岗（定时）和「闲」一样是灰词；定时任务没触发是红的 */
-      var code = s.word_code || "";
-      var wc = (code === "stuck" || code === "config") ? " word-stuck"
-        : (code === "running" || code === "running_queue") ? " word-run"
-        : (code === "rest" ? " word-rest"   /* 歇着：额度用完，等重置 */
-        : (code === "sched_late" ? " word-late" : (s.enabled ? "" : " word-off")));
-      var task = '<div class="title" title="' + esc(s.title) + '">' + esc(s.title || "") + "</div>";   /* 固定高度：不填也在，三条一样高 */
-      var mins = s.minutes != null ? T("bd.st.minutes", { n: s.minutes }) : "";
-      /* 首领那行的客户端 = 真正连上来的那一家；还没连上就别点名某一家 */
-      var cl = (s.role === "leader" && !s.client) ? T("bd.st.yourApp") : clientLabel(s.client);
-      var line = (s.role === "leader" ? esc(cl) + " · " : "") + esc(runnerLabel(s.runner)) + " · " +
-        esc(T("bd.st.todo", { n: fmtNum(s.open) })) + mins;
-      if (s.runner === "scheduled") line += " · " + esc(schedAgo(s.last_scheduled_at));
-      return '<div class="st' + wc + (s.enabled ? "" : " off") + '" data-id="' + esc(s.id) + '">' +
-        '<div class="r1"><span class="id">' + esc(s.id) + "</span>" +
-        '<span class="role">' + esc(roleWord(s.role)) + "</span>" +
-        '<span class="word">' + esc(s.status_line || s.word || "-") + "</span></div>" +
-        '<div class="r2">' + line + "</div>" + task + "</div>";
-    }).join("");
-    Array.prototype.forEach.call(box.querySelectorAll(".st"), function (el) {
-      el.onclick = function () { openStation(el.dataset.id); };
-    });
-    $("#stHint").textContent = T("bd.st.hint");
-  }
 
   /* ---------- 等你 ---------- */
   function renderTodo() {
@@ -185,9 +150,9 @@
     });
   }
 
-  /* 任务卡列表：一页 15 条，按最后更新时间筛（全部 / 今天 / 近 7 天 / 近 30 天 / 自定义起止），导出 CSV。
-     筛选是纯函数 tkPick（测试直接喂数据）：f = {mode:'all'|'today'|'7'|'30'|'custom', from, to}，按 updated_at 的日期比。 */
-  var TK_PER = 15, tkPage = 0;
+  /* 任务卡列表：一页 15 条，按项目、按最后更新时间筛（全部 / 今天 / 近 7 天 / 近 30 天 / 自定义起止），导出 CSV。
+     筛选是纯函数 tkPick（测试直接喂数据）：f = {proj, mode:'all'|'today'|'7'|'30'|'custom', from, to}，按 updated_at 的日期比。 */
+  var TK_PER = 15, tkPage = 0, projSig = "";
   function tkDay(offset) {
     var d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - offset);
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -195,25 +160,43 @@
   function tkPick(list, f) {
     var all = list || [];
     f = f || {};
+    var out = all;
+    if (f.proj) { out = out.filter(function (t) { return (t.project || "") === f.proj; }); }
     if (f.mode === "custom") {                       /* 自定义：起、止都含当天；一端没填就不卡这一头 */
       var a = f.from || "", b = f.to || "";
-      if (!a && !b) return all;
-      return all.filter(function (t) {
+      if (!a && !b) return out;
+      return out.filter(function (t) {
         var d = String(t.updated_at || "").slice(0, 10);
         return !!d && (!a || d >= a) && (!b || d <= b);
       });
     }
-    if (!f.mode || f.mode === "all") return all;
+    if (!f.mode || f.mode === "all") return out;
     var since = tkDay(parseInt(f.mode, 10) - 1);
-    return all.filter(function (t) { return String(t.updated_at || "").slice(0, 10) >= since; });
+    return out.filter(function (t) { return String(t.updated_at || "").slice(0, 10) >= since; });
   }
   function tkFilter() {                              /* 当前页面上选的筛选条件 */
     var v = $("#tkDays").value;
-    return v === "custom" ? { mode: "custom", from: $("#tkFrom").value, to: $("#tkTo").value } : { mode: v === "0" ? "all" : v };
+    var f = v === "custom" ? { mode: "custom", from: $("#tkFrom").value, to: $("#tkTo").value } : { mode: v === "0" ? "all" : v };
+    f.proj = $("#tkProj").value;
+    return f;
   }
   function tkFiltered() { return tkPick(S.tasks || [], tkFilter()); }
   function tkSyncRange() { $("#tkRange").hidden = $("#tkDays").value !== "custom"; }
+  /* 「按项目筛」的下拉：项目名从任务列表里收（出现过的才有） */
+  function syncProjects() {
+    var names = {};
+    (S.tasks || []).forEach(function (t) { if (t.project) { names[t.project] = 1; } });
+    var list = Object.keys(names).sort();
+    var sig = list.join("|");
+    if (sig === projSig) { return; }
+    projSig = sig;
+    var sel = $("#tkProj"), cur = sel.value;
+    sel.innerHTML = '<option value="">' + esc(T("bd.filter.allProjects")) + "</option>" +
+      list.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + "</option>"; }).join("");
+    sel.value = list.indexOf(cur) >= 0 ? cur : "";
+  }
   function renderTasks() {
+    syncProjects();
     var full = tkFiltered(), pages = Math.max(1, Math.ceil(full.length / TK_PER));
     if (tkPage >= pages) tkPage = pages - 1;
     var list = full.slice(tkPage * TK_PER, tkPage * TK_PER + TK_PER);
@@ -222,16 +205,13 @@
     $("#tkPager").hidden = pages <= 1;
     $("#tkPage").textContent = T("bd.tk.page", { n: tkPage + 1, m: pages });
     $("#tkPrev").disabled = tkPage <= 0; $("#tkNext").disabled = tkPage >= pages - 1;
-    if (!list.length) { box.innerHTML = '<tr><td colspan="8" class="empty">' + emptyTasksText() + '</td></tr>'; return; }
+    if (!list.length) { box.innerHTML = '<tr><td colspan="5" class="empty">' + emptyTasksText() + '</td></tr>'; return; }
     box.innerHTML = list.map(function (t) {
       return '<tr data-id="' + esc(t.id) + '">' +
-        "<td>" + esc(t.id) + "</td>" +
         '<td title="' + esc(t.title) + '">' + esc(t.title || "-") + "</td>" +
-        "<td>" + esc(kindLabel(t.kind)) + "</td>" +
+        "<td>" + esc(t.project || "") + "</td>" +
         "<td>" + esc(t.assignee || "-") + "</td>" +
         "<td>" + stateBadge(t) + "</td>" +
-        '<td class="num">' + esc(t.round == null ? "-" : t.round) + "</td>" +
-        "<td>" + esc(t.dispatcher || "-") + "</td>" +
         "<td>" + esc(hm(t.updated_at)) + "</td></tr>";
     }).join("");
     Array.prototype.forEach.call(box.querySelectorAll("tr[data-id]"), function (el) {
@@ -248,7 +228,7 @@
   }
 
   /* ---------- 用量 ---------- */
-  function costEst(v) { return v == null ? T("bd.cost.none") : "$" + v.toFixed(2); }
+  function costEst(v) { return (v == null || !v) ? T("bd.cost.none") : "$" + v.toFixed(2); }
   function quotaCell(q) {
     if (!q) { return ""; }
     if (!q.ok) { return '<span class="qerr">' + esc(q.error_kind || T("bd.quota.fail")) + "</span>"; }
@@ -291,16 +271,19 @@
     if (window.BXEff) { window.BXEff.render(S.eff); }
   }
 
-  /* 「花了多少」：标题行一句话总数（次数 + 有单价才给钱），两张表收在下面 */
+  /* 「花了多少」：标题行一句话总数（次数 + 用量；没填单价就不写钱），两张表收在下面 */
   function renderCostSummary() {
     var d = S.tokens;
-    var runs = 0, cost = null;
+    var runs = 0, tin = 0, tout = 0, cost = null;
     ((d && d.stations) || []).forEach(function (r) {
       runs += Number(r.runs) || 0;
+      tin += Number(r.tok_in) || 0;
+      tout += Number(r.tok_out) || 0;
       if (r.cost_est != null) { cost = (cost || 0) + Number(r.cost_est); }
     });
     var bits = [T("bd.cost.runs", { n: fmtNum(runs) })];
-    if (cost != null) { bits.push(T("bd.cost.approx", { c: cost.toFixed(2) })); }
+    if (tin || tout) { bits.push(T("bd.cost.tokens", { i: fmtNum(tin), o: fmtNum(tout) })); }
+    if (cost) { bits.push(T("bd.cost.approx", { c: cost.toFixed(2) })); }
     var el = $("#costSum");
     if (el) { el.textContent = T("bd.cost.title") + " · " + bits.join(" · "); }
   }
@@ -371,13 +354,21 @@
   function drawDrawer(errText) {
     var box = $("#drawer");
     if (!detail) return;
-    var body = "";
-    if (detail.kind === "station") body = stationHtml(detail.data);
-    else if (detail.data) body = taskHtml(detail.data);
-    else body = '<div class="empty">' + esc(errText || T("bd.drawer.reading")) + "</div>";
+    var body = "", title = detail.id, sub = detail.kind === "task" ? T("bd.drawer.task") : T("bd.drawer.station");
+    if (detail.kind === "station") {
+      body = stationHtml(detail.data);
+    } else if (detail.data) {
+      var t = detail.data;
+      body = taskHtml(t);
+      title = t.title || detail.id;
+      /* 标题下面一行：编号 · 项目 · 帮手 */
+      sub = [t.id, t.project, t.assignee].filter(function (x) { return x; }).map(esc).join(" · ");
+    } else {
+      body = '<div class="empty">' + esc(errText || T("bd.drawer.reading")) + "</div>";
+    }
     var remember = box.querySelectorAll("details[data-k]");
     Array.prototype.forEach.call(remember, function (d) { openKeys[d.dataset.k] = d.open; });
-    box.innerHTML = head(detail.id, detail.kind === "task" ? T("bd.drawer.task") : T("bd.drawer.station")) + body;
+    box.innerHTML = head(title, sub) + body;
     wire(box);
     if (detail.kind === "task") showMsg(detail.id);
   }
@@ -574,6 +565,21 @@
       return '<div class="dl-b"><div class="dl-t">' + esc(h) + "</div>" + mdBody(b) + "</div>";
     }).join("") + "</div>";
   }
+  /* 「改动在哪」：盒子开的副本（分支 + 路径）；副本还在就给「删掉副本」 */
+  function copyHtml(t) {
+    var c = t.copy || {};
+    if (!c.branch) { return ""; }
+    var html = '<div class="dsec copy"><h3>' + esc(T("bd.task.copyTitle")) + "</h3>" +
+      '<div class="rows"><div><b>' + esc(T("bd.task.branch")) + "</b>　<code>" + esc(c.branch) + "</code> " +
+      '<button class="btn" type="button" id="cpBranch">' + esc(T("bd.task.copyBranch")) + "</button></div>" +
+      '<div><b>' + esc(T("bd.task.copyPath")) + "</b>　" + esc(c.path || "-") + "</div></div>" +
+      (c.exists
+        ? '<div class="btnrow"><button class="btn danger" type="button" id="dropCopy">' +
+          esc(T("bd.task.dropCopy")) + "</button></div>"
+        : '<p class="hint">' + esc(T("bd.task.copyGone")) + "</p>") +
+      '<div class="okmsg" data-msg="' + esc(t.id) + '"></div></div>';
+    return html;
+  }
   function taskHtml(t) {
     var card = t.card || {};
     var acc = card.acceptance || {};
@@ -643,6 +649,7 @@
 
     return '<div class="dsec">' + threeRows(t) + reviewBox + "</div>" +
       '<div class="dsec"><h3>' + esc(T("bd.task.timeline")) + "</h3>" + timelineHtml(t.timeline) + "</div>" +
+      copyHtml(t) +
       '<div class="dsec"><h3>' + esc(T("bd.task.delivery")) + "</h3>" + deliveryHtml(t.delivery) + "</div>" +
       adv;
   }
@@ -655,28 +662,39 @@
     if (cm) cm.onclick = function () { U.copy(detail.data.snippet, this, T("bd.copy.done"), T("bd.copy.fail")); };
     var st = $("#stTask", root);
     if (st) st.onclick = function () { openTask(st.getAttribute("data-tid") || detail.data.station || detail.id); };
+    var cb = $("#cpBranch", root);
+    if (cb) cb.onclick = function () { U.copy((detail.data.copy || {}).branch || "", this, T("bd.copy.done"), T("bd.copy.fail")); };
+    var dc = $("#dropCopy", root);
+    if (dc) dc.onclick = function () { dropCopy(); };
     wireDecide(root);
+  }
+  /* 「删掉副本」：先问一句（会丢掉没提交的改动），再让盒子删 */
+  function dropCopy() {
+    if (!window.confirm(T("bd.task.dropCopyAsk"))) { return; }
+    var id = detail && detail.id;
+    api("/api/tasks/" + encodeURIComponent(id) + "/drop_copy", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
+    }).then(function (r) {
+      msgs[id] = (r.data && (r.data.text || r.data.error)) || (r.ok ? T("bd.task.dropCopyDone") : T("bd.task.dropCopyFail"));
+      showMsg(id);
+      if (r.ok) { loadTask(id); }
+    });
   }
 
   /* ---------- 轮询 ---------- */
   function poll() {
     if (document.hidden) return Promise.resolve();
     return Promise.all([
-      api("/api/meta"), api("/api/stations"), api("/api/todo"), api("/api/tasks?limit=1000")
+      api("/api/stations"), api("/api/todo"), api("/api/tasks?limit=1000")
     ]).then(function (rs) {
-      var names = ["meta", "stations", "todo", "tasks"];
-      var okAny = false;
+      var names = ["stations", "todo", "tasks"];
       rs.forEach(function (r, i) {
         if (!r.ok) return;
-        okAny = true;
-        if (names[i] === "meta") S.meta = r.data;
-        else if (names[i] === "stations") S.stations = r.data.stations || [];
+        if (names[i] === "stations") S.stations = r.data.stations || [];
         else if (names[i] === "todo") S.todo = r.data;
         else S.tasks = r.data.tasks || [];
       });
-      S.down = !okAny;
-      S.stamp = hm(new Date().toISOString());
-      renderStations(); renderTodo(); renderTasks();
+      renderTodo(); renderTasks();
       if (detail && detail.kind === "task" && detail.id && detail.data) {
         if (!$("#drawer").contains(document.activeElement)) loadTask(detail.id);
       }
@@ -700,6 +718,7 @@
   });
   addEventListener("bx-summon", function (e) { e.preventDefault(); openStation(e.detail); });
   $("#tkDays").onchange = function () { tkPage = 0; tkSyncRange(); renderTasks(); };
+  $("#tkProj").onchange = function () { tkPage = 0; renderTasks(); };
   $("#tkFrom").onchange = function () { tkPage = 0; renderTasks(); };
   $("#tkTo").onchange = function () { tkPage = 0; renderTasks(); };
   $("#tkPrev").onclick = function () { tkPage--; renderTasks(); };
@@ -725,16 +744,13 @@
 
   /* 换语言：整页重画一遍 */
   addEventListener("bx-lang-changed", function () {
-    renderStations(); renderTodo(); renderTasks(); renderCostSummary();
+    renderTodo(); renderTasks(); renderCostSummary();
     if ($("#costBox").open) { renderTokens(); renderEff(); }
     if (detail) { drawDrawer(); }
   });
 
   pollHeavy();
-  poll().then(function () {
-    $("#foot").textContent = T("bd.foot.refresh") +
-      (S.meta && S.meta.version ? T("bd.foot.version", { v: S.meta.version }) : "");
-  });
+  poll();
   setInterval(poll, 5000);
   setInterval(pollHeavy, 30000);
 })();

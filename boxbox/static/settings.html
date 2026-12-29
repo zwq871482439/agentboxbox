@@ -1,4 +1,4 @@
-<!-- 设置页 (/settings)：常用设置、高级设置、数据与隐私。帮手增删改在「帮手」页。 -->
+<!-- 设置页 (/settings)：常用设置、帮手能力、数据与隐私。帮手增删改在「帮手」页。 -->
 <!doctype html>
 <html lang="zh-CN">
 <head>
@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="doc.title">设置 · 猫猫盒子</title>
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
-<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon/icon-192.png">
+<link rel="icon" type="image/png" href="/assets/icon/icon-192.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/pixelwin.css">
 <link rel="stylesheet" href="/static/pixelpage.css">
@@ -28,9 +28,6 @@ code,pre,.mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace}
 .pagehead .headbtns{margin-left:auto;display:flex;align-items:center;gap:10px}
 .hint{color:var(--dim);font-size:12.5px;margin:6px 0 0}
 .foot{color:var(--dim);font-size:12px;margin:8px 0 0}
-.btn{font:inherit;cursor:pointer}
-.btn:disabled{opacity:.5;cursor:default}
-.btn.sm{padding:2px 8px;font-size:12.5px}
 /* 面板里的行：标签在左、控件在右，说明在下面一行 */
 .row{padding:11px 0;border-bottom:1px dashed rgba(43,29,18,.22)}
 .row:last-of-type{border-bottom:0}
@@ -61,6 +58,12 @@ details.adv>summary::marker{color:#6b4a2f}
 .dlg .box p{margin:0;color:var(--dim);font-size:13px;white-space:pre-wrap;word-break:break-all}
 .dlg .btns{display:flex;justify-content:flex-end;gap:10px;margin-top:14px}
 [hidden]{display:none!important}
+/* 帮手能力：一行一个开关，「详情」收着代价 / 实测 / 来源 */
+.capdetail{margin:6px 0 0;padding:6px 0;border-top:1px dashed rgba(43,29,18,.22);font-size:12.5px;color:var(--dim)}
+.capdetail b{color:var(--ink)}
+.capdetail .src{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.capdetail .src a{color:#2f6f3f}
+.caperr{color:var(--red);margin:4px 0 0}
 /* 重置所有：像素进度条 */
 .pxbar{display:flex;gap:3px;margin:10px 0 4px}
 .pxbar i{flex:1;height:16px;background:var(--code);border:2px solid #3a3f47;box-shadow:2px 2px 0 rgba(0,0,0,.35)}
@@ -85,6 +88,11 @@ details.adv>summary::marker{color:#6b4a2f}
   max-height:none;overflow:visible;
   white-space:pre-wrap;word-break:break-word;font:13px/1.65 Consolas,"Cascadia Mono",monospace}
 .legal-body .empty{color:#4a3728;padding:8px 0}
+.legal-body h3{font-size:14px;margin:14px 0 4px}
+/* 页底一行：当前版本 · 隐私 · 许可和声明 · 重置所有 */
+.footline{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:18px;color:var(--dim);font-size:12.5px}
+.footline a{cursor:pointer}
+.footline .dangerlink{color:var(--red)}
 </style>
 <script src="/static/i18n.js"></script>
 <script src="/static/i18n-settings.js"></script>
@@ -122,128 +130,23 @@ details.adv>summary::marker{color:#6b4a2f}
         <span class="ctl"><input id="s-tray_notify" type="checkbox" checked></span></div>
       <p class="ds" data-i18n="st.trayNotifyDesc">任务做完或出问题时，桌面右下角弹一条通知。</p>
     </div>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.theme">办公室昼夜</span>
-        <span class="ctl"><span class="times"><label><span data-i18n="st.dawn">清晨</span><input id="t-dawn" type="time" value="06:30"></label>
-          <label><span data-i18n="st.day">白天</span><input id="t-day" type="time" value="07:00"></label>
-          <label><span data-i18n="st.dusk">傍晚</span><input id="t-dusk" type="time" value="18:00"></label>
-          <label><span data-i18n="st.night">夜晚</span><input id="t-night" type="time" value="18:30"></label></span></span></div>
-      <p class="ds" data-i18n="st.themeDesc">办公室按电脑时间换配色。</p>
-    </div>
   </div>
 
-  <details class="panel adv">
-    <summary data-i18n="st.advanced">高级</summary>
-    <p class="hint" data-i18n="st.advancedDesc">平时用不上的都在这里，默认就够用。</p>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.wakeMin">多久提醒你</span>
-        <span class="ctl"><input id="s-wake_min" type="number" min="1"><span class="u" data-i18n="st.minutes">分钟</span></span></div>
-      <p class="ds" data-i18n="st.wakeMinDesc">编程助手手上有待办、却这么久没来，办公室会提醒你去找它。</p>
-    </div>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.ackTimeout">启动等待</span>
-        <span class="ctl"><input id="s-ack_timeout_s" type="number" min="1"><span class="u" data-i18n="st.seconds">秒</span></span></div>
-      <p class="ds" data-i18n="st.ackTimeoutDesc">启动一个帮手后，最多等它回一句「已开始」。</p>
-    </div>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.heartbeat">检查间隔</span>
-        <span class="ctl"><input id="s-heartbeat_s" type="number" min="1"><span class="u" data-i18n="st.seconds">秒</span></span></div>
-      <p class="ds" data-i18n="st.heartbeatDesc">盒子多久查一遍任务的情况。</p>
-    </div>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.sceneBubbles">庆祝气泡</span>
-        <span class="ctl"><input id="s-scene_bubbles" type="checkbox" checked></span></div>
-      <p class="ds" data-i18n="st.sceneBubblesDesc">任务做完或出了事故，编程助手在办公室里冒气泡请你看。</p>
-    </div>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.memberFeedback">验收反馈</span>
-        <span class="ctl"><input id="s-member_feedback" type="checkbox"></span></div>
-      <p class="ds" data-i18n="st.memberFeedbackDesc">编程助手验收时多给的那句约束，会带进它以后派的任务。</p>
-    </div>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.feedbackMax">反馈字数上限</span>
-        <span class="ctl"><input id="s-member_feedback_max_chars" type="number" min="120"><span class="u" data-i18n="st.chars">字</span></span></div>
-      <p class="ds" data-i18n="st.feedbackMaxDesc">那段反馈最多多少字，超了就挤掉最旧的。</p>
-    </div>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.stallCmd">命令无输出</span>
-        <span class="ctl"><input id="s-stall_cmd_s" type="number" min="1"><span class="u" data-i18n="st.minutes">分钟</span></span></div>
-      <p class="ds" data-i18n="st.stallCmdDesc">命令还在跑、却这么久没有新输出，任务列表会标「可能卡住」。</p>
-    </div>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.stallModel">模型无输出</span>
-        <span class="ctl"><input id="s-stall_model_s" type="number" min="1"><span class="u" data-i18n="st.minutes">分钟</span></span></div>
-      <p class="ds" data-i18n="st.stallModelDesc">模型这么久没有新输出，任务列表会标「可能卡住」。</p>
-    </div>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.stallNotool">久不用工具</span>
-        <span class="ctl"><input id="s-stall_notool_s" type="number" min="1"><span class="u" data-i18n="st.minutes">分钟</span></span></div>
-      <p class="ds" data-i18n="st.stallNotoolDesc">模型还在说话、却这么久没调用工具，任务列表会标「可能卡住」。</p>
-    </div>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.cmdHard">单条命令上限</span>
-        <span class="ctl"><input id="s-cmd_hard_s" type="number" min="1"><span class="u" data-i18n="st.minutes">分钟</span></span></div>
-      <p class="ds" data-i18n="st.cmdHardDesc">一条命令跑到这么久还没结束，就停下这次运行。</p>
-    </div>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.logFull">完整运行记录</span>
-        <span class="ctl"><input id="s-log_full" type="checkbox"></span></div>
-      <p class="ds" data-i18n="st.logFullDesc">原样记下模型输出的每个字，很占地方。</p>
-    </div>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.logTail">输出保留字数</span>
-        <span class="ctl"><input id="s-log_tool_tail_chars" type="number" min="0"><span class="u" data-i18n="st.chars">字</span></span></div>
-      <p class="ds" data-i18n="st.logTailDesc">命令还在跑时每 30 秒记一次，只留最后这么多字。</p>
-    </div>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.logGzip">压缩天数</span>
-        <span class="ctl"><input id="s-log_gzip_days" type="number" min="0"><span class="u" data-i18n="st.days">天</span></span></div>
-      <p class="ds" data-i18n="st.logGzipDesc">结束的隔这么多天，运行记录压成 .gz。</p>
-    </div>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.logKeep">记录保留天数</span>
-        <span class="ctl"><input id="s-log_keep_days" type="number" min="0"><span class="u" data-i18n="st.days">天</span></span></div>
-      <p class="ds" data-i18n="st.logKeepDesc">过了就删掉运行记录，任务和回报留着。</p>
-    </div>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.providers">模型平台</span>
-        <span class="ctl"><button class="btn" id="btn-prov" data-i18n="st.update">更新</button>
-          <span class="u" id="prov-status" data-i18n="st.reading">正在读…</span></span></div>
-      <p class="ds" data-i18n="st.providersDesc">加帮手时在这里选模型平台和模型。</p>
-    </div>
-  </details>
-
-  <div class="panel" id="doctor">
-    <div class="hd"><h1 data-i18n="st.selfcheck">自检</h1><span class="sp"></span>
-      <span class="hint" id="doc-sum" style="margin:0" data-i18n="st.checking">正在检查…</span>
-      <a class="btn" href="/doctor" data-i18n="st.seeCheck">去看自检</a>
-    </div>
+  <div class="panel" id="capsPanel">
+    <div class="hd"><h1 data-i18n="st.caps">帮手能力</h1></div>
+    <p class="hint" data-i18n="st.capsDesc">帮手干活时用到的几样东西。默认就好，想试再开。</p>
+    <div id="caps"></div>
+    <details class="more" id="capsMore">
+      <summary data-i18n="st.capsMore">每项多花什么、实测、来源和许可</summary>
+      <div id="capsDetail"></div>
+    </details>
+    <p class="caperr" id="caps-err"></p>
   </div>
 
   <div class="panel" id="legal">
     <div class="hd"><h1 data-i18n="st.data">数据和隐私</h1></div>
 
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.privacy">隐私</span>
-        <span class="ctl"><button type="button" class="btn" id="legal-privacy" data-i18n="st.seeFull">看全文</button></span></div>
-      <p class="ds" id="privacyBox" data-i18n="st.privacyLine">只在你配置或点了的时候联网，密钥只存在这台电脑上。</p>
-    </div>
+    <p class="hint" id="privacyBox" data-i18n="st.privacyLine">只在你配置或点了的时候联网，密钥只存在这台电脑上。</p>
 
     <div class="row">
       <div class="rowtop"><span class="lb" data-i18n="st.space">占用空间</span>
@@ -262,17 +165,52 @@ details.adv>summary::marker{color:#6b4a2f}
         <span class="u" id="import-msg"></span></span></div>
       <p class="ds" data-i18n="st.importOldDesc">先从托盘退出旧版，会换成旧版的帮手、设置和任务。</p>
     </div>
-
-    <div class="row">
-      <div class="rowtop"><span class="lb" data-i18n="st.legal">法律文件</span>
-        <span class="ctl"><button type="button" class="btn" id="legal-license" data-i18n="st.license">许可证</button>
-          <button type="button" class="btn" id="legal-notices" data-i18n="st.notices">第三方声明</button>
-          <button type="button" class="btn" id="legal-third-party" data-i18n="st.thirdParty">第三方许可全文</button></span></div>
-    </div>
   </div>
 
-  <details class="panel" id="resetBox">
-    <summary data-i18n="st.reset">重置所有</summary>
+  <details class="panel adv">
+    <summary data-i18n="st.advanced">高级</summary>
+    <p class="hint" data-i18n="st.advancedDesc">平时用不上的都在这里，默认就够用。</p>
+
+    <div class="row">
+      <div class="rowtop"><span class="lb" data-i18n="st.cmdHard">单条命令上限</span>
+        <span class="ctl"><input id="s-cmd_hard_s" type="number" min="1"><span class="u" data-i18n="st.minutes">分钟</span></span></div>
+      <p class="ds" data-i18n="st.cmdHardDesc">一条命令跑到这么久还没结束，就停下这次运行。</p>
+    </div>
+
+    <div class="row">
+      <div class="rowtop"><span class="lb" data-i18n="st.logKeep">记录保留天数</span>
+        <span class="ctl"><input id="s-log_keep_days" type="number" min="0"><span class="u" data-i18n="st.days">天</span></span></div>
+      <p class="ds" data-i18n="st.logKeepDesc">过了就删掉运行记录，任务和回报留着。</p>
+    </div>
+
+    <div class="row">
+      <div class="rowtop"><span class="lb" data-i18n="st.theme">办公室昼夜</span>
+        <span class="ctl"><span class="times"><label><span data-i18n="st.dawn">清晨</span><input id="t-dawn" type="time" value="06:30"></label>
+          <label><span data-i18n="st.day">白天</span><input id="t-day" type="time" value="07:00"></label>
+          <label><span data-i18n="st.dusk">傍晚</span><input id="t-dusk" type="time" value="18:00"></label>
+          <label><span data-i18n="st.night">夜晚</span><input id="t-night" type="time" value="18:30"></label></span></span></div>
+      <p class="ds" data-i18n="st.themeDesc">办公室按电脑时间换配色。</p>
+    </div>
+
+    <div class="row">
+      <div class="rowtop"><span class="lb" data-i18n="st.providers">模型平台</span>
+        <span class="ctl"><button class="btn" id="btn-prov" data-i18n="st.update">更新</button>
+          <span class="u" id="prov-status" data-i18n="st.reading">正在读…</span></span></div>
+      <p class="ds" data-i18n="st.providersDesc">加帮手时在这里选模型平台和模型。</p>
+    </div>
+  </details>
+
+  <div class="footline">
+    <span data-i18n="st.version">当前版本</span> <b id="bx-app-version">–</b>
+    <span class="sep">·</span>
+    <a href="#" id="legal-privacy" data-i18n="st.privacy">隐私</a>
+    <span class="sep">·</span>
+    <a href="#" id="legal-all" data-i18n="st.legalAll">许可和声明</a>
+    <span class="sep">·</span>
+    <a href="#" id="reset-link" class="dangerlink" data-i18n="st.reset">重置所有…</a>
+  </div>
+
+  <div class="panel" id="resetBox" hidden>
     <div class="row">
       <p class="ds" data-i18n="st.resetSay">把盒子恢复成刚装好的样子：所有帮手、设置、密钥、任务记录和日志都删掉，不可恢复。data/work 里的产出保留。</p>
       <div class="ctl" style="margin-left:0;justify-content:flex-start;margin-top:10px">
@@ -288,7 +226,7 @@ details.adv>summary::marker{color:#6b4a2f}
         <div class="msg" id="reset-msg" hidden></div>
       </div>
     </div>
-  </details>
+  </div>
 
   <div class="dlg" id="importDlg" hidden>
     <div class="box">
@@ -307,17 +245,13 @@ details.adv>summary::marker{color:#6b4a2f}
         <button type="button" class="btn pri" id="provDlgYes" data-i18n="st.download">确定下载</button></div>
     </div>
   </div>
-
-  <div class="foot" data-i18n="st.dataFoot">数据都在 data/ 里，改文件也行。</div>
-  <div class="foot"><span data-i18n="st.version">当前版本</span> <b id="bx-app-version">–</b></div>
 </div>
 <script>
 (function () {
   function T(k, v) { return window.BXi18n ? window.BXi18n.t(k, v) : k; }
-  var PRMS = ["wake_min", "ack_timeout_s", "heartbeat_s", "member_feedback_max_chars"];
-  var ADV = ["stall_cmd_s", "stall_model_s", "stall_notool_s", "cmd_hard_s"];
-  var BOOLS = ["scene_bubbles", "member_feedback", "tray_notify"];   /* 勾选项：存真假，不是数字 */
-  var LOG_INTS = ["log_tool_tail_chars", "log_gzip_days", "log_keep_days"];   /* 运行记录：原样存的数，可以是 0 */
+  var ADV = ["cmd_hard_s"];
+  var BOOLS = ["tray_notify"];   /* 勾选项：存真假，不是数字 */
+  var LOG_INTS = ["log_keep_days"];   /* 运行记录：原样存的数，可以是 0 */
 
   function $(s) { return document.querySelector(s); }
   /* 共用工具在 util.js 里 */
@@ -327,16 +261,11 @@ details.adv>summary::marker{color:#6b4a2f}
   /* ---------- 设置项 ---------- */
   var TIMES = ["dawn", "day", "dusk", "night"];
   function fillTimes(t) { t = t || {}; TIMES.forEach(function (k) { if (t[k]) { $("#t-" + k).value = t[k]; } }); }
-  function fillLogs(s) {
-    LOG_INTS.forEach(function (k) { $("#s-" + k).value = s[k] == null ? "" : s[k]; });
-    $("#s-log_full").checked = s.log_full === true;            /* 默认关：没写就是关 */
-  }
   function loadSettings() {
     return api("/api/settings", { cache: "no-store" }).then(function (s) {
-      PRMS.forEach(function (k) { $("#s-" + k).value = s[k] == null ? "" : s[k]; });
       ADV.forEach(function (k) { $("#s-" + k).value = Math.max(1, Math.round((Number(s[k]) || 0) / 60)); });
       BOOLS.forEach(function (k) { $("#s-" + k).checked = s[k] !== false; });
-      fillLogs(s);
+      LOG_INTS.forEach(function (k) { $("#s-" + k).value = s[k] == null ? "" : s[k]; });
       fillTimes(s.office_theme_times);
     }).catch(function () { $("#set-msg").textContent = T("st.unreachable"); });
   }
@@ -344,11 +273,9 @@ details.adv>summary::marker{color:#6b4a2f}
   /* ---------- 保存：整页一个「保存」 ---------- */
   $("#btn-setsave").onclick = function () {
     var body = {};
-    PRMS.forEach(function (k) { body[k] = Math.max(1, toNum($("#s-" + k).value) || 1); });
     ADV.forEach(function (k) { body[k] = Math.max(1, toNum($("#s-" + k).value) || 1) * 60; });
     BOOLS.forEach(function (k) { body[k] = $("#s-" + k).checked; });
     LOG_INTS.forEach(function (k) { body[k] = Math.max(0, Math.round(toNum($("#s-" + k).value))); });
-    body.log_full = $("#s-log_full").checked;
     body.office_theme_times = {};
     TIMES.forEach(function (k) { var v = $("#t-" + k).value; if (/^\d{2}:\d{2}$/.test(v)) { body.office_theme_times[k] = v; } });
     var box = $("#set-msg");
@@ -359,10 +286,9 @@ details.adv>summary::marker{color:#6b4a2f}
           box.textContent = T("st.notSaved", { why: r.text || r.code || T("st.badParam") });
           return;
         }
-        PRMS.forEach(function (k) { $("#s-" + k).value = r[k]; });
         ADV.forEach(function (k) { $("#s-" + k).value = Math.max(1, Math.round((Number(r[k]) || 0) / 60)); });
         BOOLS.forEach(function (k) { $("#s-" + k).checked = r[k] !== false; });
-        fillLogs(r);
+        LOG_INTS.forEach(function (k) { $("#s-" + k).value = r[k] == null ? "" : r[k]; });
         fillTimes(r.office_theme_times);
         box.className = "saved";
         box.textContent = T("st.saved");
@@ -370,12 +296,108 @@ details.adv>summary::marker{color:#6b4a2f}
       .catch(function (e) { box.className = "hint"; box.textContent = T("st.saveFail", { why: e }); });
   };
 
-  /* ---------- 自检：这里只报个总数，明细去 /doctor 看 ---------- */
-  function loadDoctor() {
-    return api("/api/doctor", { cache: "no-store" }).then(function (d) {
-      var fail = toNum((d.summary || {}).fail);
-      $("#doc-sum").textContent = fail ? T("st.docFail", { n: fail }) : T("st.docOk");
-    }).catch(function () { $("#doc-sum").textContent = T("st.docDown"); });
+  /* ---------- 帮手能力：四个开关，一行一个；详情收着代价 / 实测 / 来源 ---------- */
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) { node.className = cls; }
+    if (text != null) { node.textContent = text; }
+    return node;
+  }
+  function capLabel(v) {
+    if (v === true) { return T("cap.on"); }
+    if (v === false) { return T("cap.off"); }
+    return T("cap." + v);
+  }
+  function measuredText(cap) {
+    var measured = cap.measured || {};
+    var choices = cap.kind === "choice" ? cap.choices : [true, false];
+    if (!choices.some(function (v) { return measured[String(v)]; })) { return T("cap.unmeasured"); }
+    return choices.map(function (v) {
+      var item = measured[String(v)];
+      if (!item) { return capLabel(v) + "：" + T("cap.unmeasured"); }
+      var minutes = String(Math.round((item.work_s || 0) / 6) / 10);
+      return T("cap.measuredGroup", { state: v === true ? T("cap.measuredOn") : (v === false ? T("cap.measuredOff") : capLabel(v)),
+                                     cards: item.cards, minutes: minutes });
+    }).join("；");
+  }
+  function sourceNode(cap) {
+    var box = el("div", "src");
+    (cap.licenses || []).forEach(function (lic) {
+      var parts = [T("cap.bundled"), lic.name, lic.version, lic.license].filter(function (v) { return v; });
+      var line = el("span", "", parts.join(" · "));
+      box.appendChild(line);
+      var a = el("a", "", T("cap.license"));
+      a.href = "/legal/third-party";
+      box.appendChild(a);
+    });
+    if (cap.idea) {
+      var name = cap.idea;
+      try { name = new URL(cap.idea).hostname.replace(/^www\./, ""); } catch (e) { }
+      var idea = el("a", "", T("cap.idea", { name: name }));
+      idea.href = cap.idea;
+      idea.target = "_blank";
+      idea.rel = "noopener noreferrer";
+      box.appendChild(idea);
+    }
+    if (!(cap.licenses || []).length && !cap.idea) { box.textContent = T("cap.bundled"); }
+    return box;
+  }
+  function renderCaps(data) {
+    var box = $("#caps");
+    box.textContent = "";
+    data.caps.forEach(function (cap) {
+      var row = el("div", "row");
+      row.dataset.cap = cap.id;
+      var top = el("div", "rowtop");
+      top.appendChild(el("span", "lb", cap.name));
+      var ctl = el("span", "ctl");
+      var values = cap.kind === "choice" ? cap.choices : [true, false];
+      values.forEach(function (value) {
+        var b = el("button", "btn" + (cap.value === value ? " on" : ""), capLabel(value));
+        b.type = "button";
+        b.dataset.value = String(value);
+        b.onclick = function () { changeCap(cap, value); };
+        ctl.appendChild(b);
+      });
+      top.appendChild(ctl);
+      row.appendChild(top);
+      row.appendChild(el("p", "ds", cap.description));
+      box.appendChild(row);
+    });
+    var det = $("#capsDetail");
+    det.textContent = "";
+    data.caps.forEach(function (cap) {
+      var box2 = el("div", "capdetail");
+      box2.dataset.cap = cap.id;
+      box2.appendChild(el("b", "", cap.name));
+      box2.appendChild(el("div", "", T("cap.cost") + "：" + cap.cost));
+      box2.appendChild(el("div", "", T("cap.measured") + "：" + measuredText(cap)));
+      var src = el("div", "", T("cap.source") + "：");
+      src.appendChild(sourceNode(cap));
+      box2.appendChild(src);
+      det.appendChild(box2);
+    });
+  }
+  function changeCap(cap, value) {
+    var body = {};
+    body[cap.setting] = value;
+    fetch("/api/settings", post(body)).then(function (r) {
+      if (!r.ok) { throw new Error("settings"); }
+      return loadCaps();
+    }).catch(function () {
+      $("#caps-err").textContent = T("cap.failed");
+    });
+  }
+  function loadCaps() {
+    return fetch("/api/capabilities", { cache: "no-store" }).then(function (r) {
+      if (!r.ok) { throw new Error("capabilities"); }
+      return r.json();
+    }).then(function (data) {
+      $("#caps-err").textContent = "";
+      renderCaps(data);
+    }).catch(function () {
+      $("#caps-err").textContent = T("cap.loadFailed");
+    });
   }
 
   /* ---------- 隐私声明全文：只认标题 / 列表 / 段落 / `代码` / **粗体** 这几种写法，[文字](文件) 只显示文字 ---------- */
@@ -399,9 +421,10 @@ details.adv>summary::marker{color:#6b4a2f}
     return out.join("");
   }
 
-  /* ---------- 许可证 / 第三方声明 / 隐私声明：在页面里开像素窗口，不跳系统浏览器（exe 窗口里新标签页是画蛇添足） ---------- */
-  function openLegal(id, path, title, md) {
+  /* ---------- 许可证 / 第三方声明 / 隐私声明：在页面里开像素窗口，不跳系统浏览器 ---------- */
+  function legalWin(id, title, trigger) {
     var host = document.getElementById("bx-legal-" + id);
+    host = host || null;
     if (!host) {
       host = document.createElement("div");
       host.id = "bx-legal-" + id;
@@ -413,43 +436,57 @@ details.adv>summary::marker{color:#6b4a2f}
         '<button type="button" class="pxb small" aria-label="关" data-x="">×</button></div>' +
         '<div class="pxw-body legal-body"></div></div>';
       document.body.appendChild(host);
-      var btn = document.getElementById(id);
       host.addEventListener("click", function (e) {
-        if (e.target.closest("[data-x]")) { closeLegal(host, btn); }
+        if (e.target.closest("[data-x]")) { closeLegal(host); }
       });
       host.addEventListener("keydown", function (e) {
-        if (e.key === "Escape") { e.stopPropagation(); closeLegal(host, btn); }
+        if (e.key === "Escape") { e.stopPropagation(); closeLegal(host); }
       });
     }
-    /* 每次点开都重读一遍：上次读挂了，关掉再点还有救 */
     host.classList.add("on");
-    focusLegal(host);
-    var body = host.querySelector(".legal-body");
-    body.innerHTML = '<div class="empty">' + esc(T("st.reading")) + "</div>";
-    fetch(path + "?lang=" + encodeURIComponent(BXi18n.lang()), { cache: "no-store" }).then(function (r) {
-      if (!r.ok) { return Promise.reject(r.status); }
+    host._trigger = trigger || null;
+    host.querySelector(".bx-legalbox").focus();
+    return host.querySelector(".legal-body");
+  }
+  function closeLegal(host) {
+    host.classList.remove("on");
+    var t = host._trigger;      /* 关掉以后焦点回到点它的那个链接 */
+    if (t && t.focus) { t.focus(); }
+  }
+  function fetchDoc(path) {
+    return fetch(path + "?lang=" + encodeURIComponent(BXi18n.lang()), { cache: "no-store" }).then(function (r) {
+      if (!r.ok) { throw new Error(r.status); }
       return r.text();
-    }).then(function (t) {
-      body.innerHTML = md ? '<div class="privacy">' + mdBlocks(t) + "</div>" : '<pre class="legal-full">' + esc(t) + "</pre>";
+    });
+  }
+  /* 隐私声明：全文渲染成 markdown */
+  function openPrivacy() {
+    var body = legalWin("privacy", T("st.privacyTitle"), $("#legal-privacy"));
+    body.innerHTML = '<div class="empty">' + esc(T("st.reading")) + "</div>";
+    fetchDoc("/legal/privacy").then(function (t) {
+      body.innerHTML = '<div class="privacy">' + mdBlocks(t) + "</div>";
     }).catch(function () {
       body.innerHTML = '<div class="empty">' + esc(T("st.legalFail")) + "</div>";
     });
   }
-  function focusLegal(host) { host.querySelector(".bx-legalbox").focus(); }
-  function closeLegal(host, btn) {
-    host.classList.remove("on");
-    if (btn) { btn.focus(); }
+  /* 「许可和声明」：三份文件放在一个窗口里 */
+  function openLegalAll() {
+    var body = legalWin("all", T("st.legalAll"), $("#legal-all"));
+    body.innerHTML = '<div class="empty">' + esc(T("st.reading")) + "</div>";
+    var docs = [{ t: T("st.licenseTitle"), p: "/legal/license" }, { t: T("st.notices"), p: "/legal/notices" },
+                { t: T("st.thirdParty"), p: "/legal/third-party" }];
+    Promise.all(docs.map(function (x) {
+      return fetchDoc(x.p).then(function (txt) {
+        return "<h3>" + esc(x.t) + '</h3><pre class="legal-full">' + esc(txt) + "</pre>";
+      });
+    })).then(function (parts) {
+      body.innerHTML = parts.join("");
+    }).catch(function () {
+      body.innerHTML = '<div class="empty">' + esc(T("st.legalFail")) + "</div>";
+    });
   }
-  var LEGAL_BTNS = [
-    { id: "legal-privacy", path: "/legal/privacy", title: T("st.privacyTitle"), md: true },
-    { id: "legal-license", path: "/legal/license", title: T("st.licenseTitle") },
-    { id: "legal-notices", path: "/legal/notices", title: T("st.notices") },
-    { id: "legal-third-party", path: "/legal/third-party", title: T("st.thirdParty") }
-  ];
-  LEGAL_BTNS.forEach(function (b) {
-    var el = document.getElementById(b.id);
-    if (el) { el.onclick = function () { openLegal(b.id, b.path, b.title, b.md); }; }
-  });
+  $("#legal-privacy").onclick = function (e) { e.preventDefault(); openPrivacy(); };
+  $("#legal-all").onclick = function (e) { e.preventDefault(); openLegalAll(); };
 
   /* ---------- 占用空间：两个大小 + 一个「清理」（先清临时文件，再整理运行记录） ---------- */
   function mb(b) { return (toNum(b) / 1048576).toFixed(1); }
@@ -522,6 +559,11 @@ details.adv>summary::marker{color:#6b4a2f}
     $("#reset-ask").hidden = true;
     $("#btn-reset").disabled = false;
   }
+  $("#reset-link").onclick = function (e) {
+    e.preventDefault();
+    $("#resetBox").hidden = false;
+    $("#resetBox").scrollIntoView({ block: "nearest" });
+  };
   $("#btn-reset").onclick = function () { askReset(RESET_TEXT, doReset); };
   $("#reset-no").onclick = closeAsk;
   $("#reset-yes").onclick = function () { var fn = resetAsk; closeAsk(); if (fn) { fn(); } };
@@ -640,12 +682,12 @@ details.adv>summary::marker{color:#6b4a2f}
     }
   });
   paintLang();
-  addEventListener("bx-lang-changed", paintLang);
+  addEventListener("bx-lang-changed", function () { paintLang(); loadCaps(); });
 
   /* ---------- 起动 ---------- */
   loadSettings();
-  loadDoctor();
   loadProv();
+  loadCaps();
 })();
 </script>
 </body>

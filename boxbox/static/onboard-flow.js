@@ -256,7 +256,7 @@
 
   window.BXOnboard = {
     boot: boot, play: NS.play, closeWin: NS.closeWin, run: run,
-    S: S, FLOW: FLOW, PI_FAIL: NS.PI_FAIL, ANIM_TIMEOUT: ANIM_TIMEOUT, LEADER_HINT_MS: LEADER_HINT_MS,
+    S: S, FLOW: FLOW, ANIM_TIMEOUT: ANIM_TIMEOUT, LEADER_HINT_MS: LEADER_HINT_MS,
     randomAcc: randomAcc,                      /* 配饰那套规则（0–3 件、不出王冠）给页面自测用 */
     randomCat: randomCat, pickFreeCat: pickFreeCat, usedCats: usedCats   /* 选号逻辑也给页面自测用 */
   };

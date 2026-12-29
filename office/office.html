@@ -82,20 +82,6 @@ body{
 .party-pop button[disabled]{opacity:.45;cursor:default}
 .party-pop button[disabled]:hover{background:transparent}
 .party-pop canvas{width:16px;height:16px;image-rendering:pixelated;flex:none}
-/* 昼夜开关点开的五档菜单（自动 / 清晨 / 白天 / 傍晚 / 夜晚）：样式照聚会菜单那套，挂在 #stage 里跟着画布定位 */
-.theme-pop{
- position:absolute;z-index:7;background:#fbf3e1;border:2px solid #2b1d12;box-shadow:3px 3px 0 rgba(0,0,0,.45);padding:3px;display:flex;
- flex-direction:row;gap:2px;align-items:stretch
-}
-
-.theme-pop button{
- display:flex;align-items:center;gap:5px;background:transparent;border:0;border-radius:0;color:#2b1d12;padding:4px 7px 4px 5px;font:inherit;font-size:12.5px;
- cursor:pointer;text-align:left;white-space:nowrap;
-}
-
-.theme-pop button:hover{background:#f3e7c9}
-.theme-pop button.on{background:#e8e3d6;font-weight:600}
-.theme-pop canvas{width:12px;height:12px;image-rendering:pixelated;flex:none}
 [hidden]{display:none!important}   /* 自带 display:flex 的元素（聚会菜单等）也要听 hidden：不写这条，菜单一打开页面就是展开的 */
 .drawer-alert{
  border:2px solid #2b2233;background:#fffdf7;color:#2b2233;box-shadow:3px 3px 0 rgba(0,0,0,.45);padding:6px 9px;font-size:12.5px;margin-bottom:10px;
@@ -118,14 +104,7 @@ body{
  <span class="mt" id="mt-you" hidden>
   <span class="k" style="color:var(--you)" data-t="top.youDecide">需要用户决策</span>
   <span class="v" id="m-you" style="color:var(--you)">1</span></span>
- <span class="mt theme"><span class="seg" id="theme-seg" data-t-title="top.themeTitle"
-  title="自动：跟本机时间走（时间点在设置页改）；白天 / 夜晚：固定住，存在本机">
-<button data-m="auto" class="on" data-t="theme.auto">自动</button>
-<button data-m="dawn" data-t="theme.dawn">清晨</button>
-<button data-m="day" data-t="theme.day">白天</button>
-<button data-m="dusk" data-t="theme.dusk">傍晚</button>
-<button data-m="night" data-t="theme.night">夜晚</button></span>
-<span class="k" id="theme-label">–</span></span>
+ <span class="mt theme"><span class="k" id="theme-label">–</span></span>
 </div>
 <div class="wrap">
  <div class="ph"><h3 data-t="top.channel">模型通道</h3>
@@ -136,7 +115,6 @@ body{
   <canvas id="cv" width="1280" height="800"></canvas>
   <div class="alertbar" id="alertbar" hidden></div>
   <div class="party-pop" id="party-pop" hidden></div>
-  <div class="theme-pop" id="theme-pop" hidden></div>
   <div class="list" id="list" hidden></div>
   <style>.todo-it{border-top:1px solid #333;padding:6px 0}.todo-it a{color:#9bd4ff}</style><aside class="drawer" id="drawer">
 <button class="x" id="dx">×</button><div id="dbody"></div></aside>
@@ -184,12 +162,6 @@ const MENU_ART={
  movie:["........","........",".GeGeGe.",".eGeGeG.",".eeeeee.",".ekkkke.",".eeeeee.","........"],
  pad:["........","........","........",".akaala.","bkGkaavb","bakaaaab","........","........"],
  desk:["........","..aaaa..","..avva..","..avva..","..aaaa..",".KKeKKK.",".KfKKfK.","..f..f.."]};
-const MODE_ART={
- auto:["3..4..3","..4.4..",".4...4.",".44444.",".4...4.",".......","......."],
- dawn:[".......",".......","...6...","5.999.5",".b999b.","eeeeeee","......."],
- day:["...2...",".5...5.","..222..","2.222.2","..222..",".5...5.","...2..."],
- dusk:[".......",".......","7..6..7","..777..",".c777c.","fffffff","......."],
- night:[".....4.","..888..",".88a...","..8a..d",".88a...","..888..","......."]};
 const DOT_ART=[".......",".00000.",".06mm0.",".0mmm0.",".0mmm0.",".00000.","......."];
 const PMELEM={
  cross:["w...w",".w.w.","..w..",".w.w.","w...w"],
@@ -237,16 +209,7 @@ const MICON={
  angry:["..kkkk..",".kRRRRk.","kkRRRRkk","kRkRRkRk","kRRRRRRk","kRkkkkRk",".kRRRRk.","..kkkk.."],
  wow:["..kkkk..",".kyyyyk.","kykyykyk","kykyykyk","kyyyyyyk","kyykkyyk",".kykkyk.","..kkkk.."],
  idea:["..kkkk..",".kyyyyk.","kywyyyyk","kyyyyyyk",".kyyyyk.","..kGGk..","..kGGk..","...kk..."]};
-const SWITCH_ART={
- idle:["000000000000000000000000000000000000000000000000","011111111111111111111111211111111111111111111110","013114113111111111111151115111111111111111111410","011141411111116111111112221111171161171111888110","0114111411151999151112122212111117771111188a1110","011444441111b999b111111222111111c777c111118a11d0","01141114111eeeeeee1111511151111fffffff11188a1110","011111111111111111111111211111111111111111888110","011111111111111111111111111111111111111111111110","01111111111111g111111111g111111111g1111111111110","0111121111111111111111111111111111111111111g1110","011111111111111111111111111111111111111111111110","011111111111111111111111111111111111111111111110","011111111111111111111111111111111111111111111110","011111111111111111112000000011111111111111111110","011111111111111111115hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110000000011111111111111111110","01111111111111111111111ff11111111111111111111110","01111111111111111111111ff11111111111111111111110","01111111111111111111111ff11111111111111111111110","011111111111111111111ffffff111111111111111111110","011111111111111111111ffffff111111111111111111110","000000000000000000000000000000000000000000000000"],
- hover:["iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii","ijjjjjjjjjjjjjjjjjjjjjjj2jjjjjjjjjjjjjjjjjjjjjji","ij3jj4jj3jjjjjjjjjjjjj5jjj5jjjjjjjjjjjjjjjjjj4ji","ijjj4j4jjjjjjj6jjjjjjjj222jjjjj7jj6jj7jjjj888jji","ijj4jjj4jjj5j999j5jjj2j222j2jjjjj777jjjjj88ajjji","ijj44444jjjjb999bjjjjjj222jjjjjjc777cjjjjj8ajjdi","ijj4jjj4jjjeeeeeeejjjj5jjj5jjjjfffffffjjj88ajjji","ijjjjjjjjjjjjjjjjjjjjjjj2jjjjjjjjjjjjjjjjj888jji","ijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjji","ijjjjjjjjjjjjjgjjjjjjjjj2jjjjjjjjjgjjjjjjjjjjjji","ijjjjgjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjgjjji","ijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjji","ijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjji","ijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjji","ijjjjjjjjjjjjjjjjjjj00020000jjjjjjjjjjjjjjjjjjji","ijjjjjjjjjjjjjjjjjjj0hh5hhh0jjjjjjjjjjjjjjjjjjji","ijjjjjjjjjjjjjjjjjjj0hhhhhh0jjjjjjjjjjjjjjjjjjji","ijjjjjjjjjjjjjjjjjjj0hhhhhh0jjjjjjjjjjjjjjjjjjji","ijjjjjjjjjjjjjjjjjjj0hhhhhh0jjjjjjjjjjjjjjjjjjji","ijjjjjjjjjjjjjjjjjjj0hhhhhh0jjjjjjjjjjjjjjjjjjji","ijjjjjjjjjjjjjjjjjjj0hhhhhh0jjjjjjjjjjjjjjjjjjji","ijjjjjjjjjjjjjjjjjjj00000000jjjjjjjjjjjjjjjjjjji","ijjjjjjjjjjjjjjjjjjjjjjffjjjjjjjjjjjjjjjjjjjjjji","ijjjjjjjjjjjjjjjjjjjjjjffjjjjjjjjjjjjjjjjjjjjjji","ijjjjjjjjjjjjjjjjjjjjjjffjjjjjjjjjjjjjjjjjjjjjji","ijjjjjjjjjjjjjjjjjjjjffffffjjjjjjjjjjjjjjjjjjjji","ijjjjjjjjjjjjjjjjjjjjffffffjjjjjjjjjjjjjjjjjjjji","iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"],
- press:["222222222222222222222222222222222222222222222222","2kkkkkkkkkkkkkkkkkkkkkkk2kkkkkkkkkkkkkkkkkkkkkk2","2k3kk4kk3kkkkkkkkkkkkk5kkk5kkkkkkkkkkkkkkkkkk4k2","2kkk4k4kkkkkkk6kkkkkkkk222kkkkk7kk6kk7kkkk888kk2","2kk4kkk4kkk5k999k5kkk2k222k2kkkkk777kkkkk88akkk2","2kk44444kkkkb999bkkkkkk222kkkkkkc777ckkkkk8akkd2","2kk4kkk4kkkeeeeeeekkkk5kkk5kkkkfffffffkkk88akkk2","2kkkkkkkkkkkkkkkkkkkkkkk2kkkkkkkkkkkkkkkkk888kk2","2kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk2","2kkkkkkkkkkkkkgkkkkkkkkk2kkkkkkkkkgkkkkkkkkkkkk2","2kkkkgkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkgkkk2","2kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk2","2kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk2","2kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk2","2kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk2","2kkkkkkkkkkkkkkkkkkk00020000kkkkkkkkkkkkkkkkkkk2","2kkkkkkkkkkkkkkkkkkk0hh5hhh0kkkkkkkkkkkkkkkkkkk2","2kkkkkkkkkkkkkkkkkkk0hhhhhh0kkkkkkkkkkkkkkkkkkk2","2kkkkkkkkkkkkkkkkkkk0hhhhhh0kkkkkkkkkkkkkkkkkkk2","2kkkkkkkkkkkkkkkkkkk0hhhhhh0kkkkkkkkkkkkkkkkkkk2","2kkkkkkkkkkkkkkkkkkk0hhhhhh0kkkkkkkkkkkkkkkkkkk2","2kkkkkkkkkkkkkkkkkkk0hhhhhh0kkkkkkkkkkkkkkkkkkk2","2kkkkkkkkkkkkkkkkkkk00000000kkkkkkkkkkkkkkkkkkk2","2kkkkkkkkkkkkkkkkkkkkkkffkkkkkkkkkkkkkkkkkkkkkk2","2kkkkkkkkkkkkkkkkkkkkkkffkkkkkkkkkkkkkkkkkkkkkk2","2kkkkkkkkkkkkkkkkkkkkkkffkkkkkkkkkkkkkkkkkkkkkk2","2kkkkkkkkkkkkkkkkkkkkffffffkkkkkkkkkkkkkkkkkkkk2","222222222222222222222ffffff222222222222222222222"],
- auto:["000000000000000000000000000000000000000000000000","011111111111111111111111211111111111111111111110","013114113111111111111151115111111111111111111410","011141411111116111111112221111171161171111888110","0114111411151999151112122212111117771111188a1110","011444441111b999b111111222111111c777c111118a11d0","01141114111eeeeeee1111511151111fffffff11188a1110","011111111111111111111111211111111111111111888110","011111111111111111111111111111111111111111111110","01111111111111g111111111g111111111g1111111111110","0111121111111111111111111111111111111111111g1110","011111111111111111111111111111111111111111111110","011111111111111111111111111111111111111111111110","011111111111111111111111111111111111111111111110","011111111111111111112000000011111111111111111110","011111111111111111115hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110000000011111111111111111110","01111111111111111111111ff11111111111111111111110","01111111111111111111111ff11111111111111111111110","01111111111111111111111ff11111111111111111111110","011111111111111111111ffffff111111111111111111110","011111111111111111111ffffff111111111111111111110","000000000000000000000000000000000000000000000000"],
- dawn:["000000000000000000000000000000000000000000000000","011111111111111111111111211111111111111111111110","013114113111111111111151115111111111111111111410","011141411111116111111112221111171161171111888110","0114111411151999151112122212111117771111188a1110","011444441111b999b111111222111111c777c111118a11d0","01141114111eeeeeee1111511151111fffffff11188a1110","011111111111111111111111211111111111111111888110","011111111111111111111111111111111111111111111110","011111111111112111111111g111111111g1111111111110","01111g1111111111111111111111111111111111111g1110","011111111111111111111111111111111111111111111110","011111111111111111111111111111111111111111111110","011111111111111111111111111111111111111111111110","011111111111111111110200000011111111111111111110","0111111111111111111105hhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110000000011111111111111111110","01111111111111111111111ff11111111111111111111110","01111111111111111111111ff11111111111111111111110","01111111111111111111111ff11111111111111111111110","011111111111111111111ffffff111111111111111111110","011111111111111111111ffffff111111111111111111110","000000000000000000000000000000000000000000000000"],
- day:["000000000000000000000000000000000000000000000000","011111111111111111111111211111111111111111111110","013114113111111111111151115111111111111111111410","011141411111116111111112221111171161171111888110","0114111411151999151112122212111117771111188a1110","011444441111b999b111111222111111c777c111118a11d0","01141114111eeeeeee1111511151111fffffff11188a1110","011111111111111111111111211111111111111111888110","011111111111111111111111111111111111111111111110","01111111111111g1111111112111111111g1111111111110","01111g1111111111111111111111111111111111111g1110","011111111111111111111111111111111111111111111110","011111111111111111111111111111111111111111111110","011111111111111111111111111111111111111111111110","011111111111111111110002000011111111111111111110","011111111111111111110hh5hhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110000000011111111111111111110","01111111111111111111111ff11111111111111111111110","01111111111111111111111ff11111111111111111111110","01111111111111111111111ff11111111111111111111110","011111111111111111111ffffff111111111111111111110","011111111111111111111ffffff111111111111111111110","000000000000000000000000000000000000000000000000"],
- dusk:["000000000000000000000000000000000000000000000000","011111111111111111111111211111111111111111111110","013114113111111111111151115111111111111111111410","011141411111116111111112221111171161171111888110","0114111411151999151112122212111117771111188a1110","011444441111b999b111111222111111c777c111118a11d0","01141114111eeeeeee1111511151111fffffff11188a1110","011111111111111111111111211111111111111111888110","011111111111111111111111111111111111111111111110","01111111111111g111111111g11111111121111111111110","01111g1111111111111111111111111111111111111g1110","011111111111111111111111111111111111111111111110","011111111111111111111111111111111111111111111110","011111111111111111111111111111111111111111111110","011111111111111111110000020011111111111111111110","011111111111111111110hhhh5h011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110000000011111111111111111110","01111111111111111111111ff11111111111111111111110","01111111111111111111111ff11111111111111111111110","01111111111111111111111ff11111111111111111111110","011111111111111111111ffffff111111111111111111110","011111111111111111111ffffff111111111111111111110","000000000000000000000000000000000000000000000000"],
- night:["000000000000000000000000000000000000000000000000","011111111111111111111111211111111111111111111110","013114113111111111111151115111111111111111111410","011141411111116111111112221111171161171111888110","0114111411151999151112122212111117771111188a1110","011444441111b999b111111222111111c777c111118a11d0","01141114111eeeeeee1111511151111fffffff11188a1110","011111111111111111111111211111111111111111888110","011111111111111111111111111111111111111111111110","01111111111111g111111111g111111111g1111111111110","01111g111111111111111111111111111111111111121110","011111111111111111111111111111111111111111111110","011111111111111111111111111111111111111111111110","011111111111111111111111111111111111111111111110","011111111111111111110000002011111111111111111110","011111111111111111110hhhhh5011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110hhhhhh011111111111111111110","011111111111111111110000000011111111111111111110","01111111111111111111111ff11111111111111111111110","01111111111111111111111ff11111111111111111111110","01111111111111111111111ff11111111111111111111110","011111111111111111111ffffff111111111111111111110","011111111111111111111ffffff111111111111111111110","000000000000000000000000000000000000000000000000"]};
-const BTN_ART={feed:{idle:["00000000000000000000000000000000000000","0llllllllllllllllllllllllllllllllllll0","0llllllmlllllllllllllllllllllllllllll0","0llnnnnnnnnnnllllllllllllllllllllllll0","0lln44444444nllllllllllllllllllllllll0","0lln4gggggg4nllllllllllllllllllllllll0","0lln44444444nllllllllllllllllllllllll0","0lln4ggggg44nllllllllllllllllllllllll0","0lln44444444nllllllllllllllllllllllll0","0lln4gggg444nllllllllllllllllllllllll0","0lln44444444nllllllllllllllllllllllll0","0llnnnnnnnnnnllllllllllllllllllllllll0","0lllll4llllllllllllllllllllllllllllll0","0llllll4lllllllllllllllllllllllllllll0","0llllllllllllllllllllllllllllllllllll0","00000000000000000000000000000000000000"],hover:["oooooooooooooooooooooooooooooooooooooo","o111111111111111111111111111111111111o","o111111m11111111111111111111111111111o","o11nnnnnnnnnn111111111111111111111111o","o11n44444444n111111111111111111111111o","o11n4gggggg4n111111111111111111111111o","o11n44444444n111111111111111111111111o","o11n4ggggg44n111111111111111111111111o","o11n44444444n111111111111111111111111o","o11n4gggg444n111111111111111111111111o","o11n44444444n111111111111111111111111o","o11nnnnnnnnnn111111111111111111111111o","o111114111111111111111111111111111111o","o111111411111111111111111111111111111o","o111111111111111111111111111111111111o","oooooooooooooooooooooooooooooooooooooo"],press:["22222222222222222222222222222222222222","2pppppppppppppppppppppppppppppppppppp2","2ppppppmppppppppppppppppppppppppppppp2","2ppnnnnnnnnnnpppppppppppppppppppppppp2","2ppn44444444npppppppppppppppppppppppp2","2ppn4gggggg4npppppppppppppppppppppppp2","2ppn44444444npppppppppppppppppppppppp2","2ppn4ggggg44npppppppppppppppppppppppp2","2ppn44444444npppppppppppppppppppppppp2","2ppn4gggg444npppppppppppppppppppppppp2","2ppn44444444npppppppppppppppppppppppp2","2ppnnnnnnnnnnpppppppppppppppppppppppp2","2ppppp4pppppppppppppppppppppppppppppp2","2pppppp4ppppppppppppppppppppppppppppp2","2pppppppppppppppppppppppppppppppppppp2","22222222222222222222222222222222222222"],night:["qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq","qrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrq","qrrrrrrsrrrrrrrrrrrrrrrrrrrrrrrrrrrrrq","qrrttttttttttrrrrrrrrrrrrrrrrrrrrrrrrq","qrrtuuuuuuuutrrrrrrrrrrrrrrrrrrrrrrrrq","qrrtuvvvvvvutrrrrrrrrrrrrrrrrrrrrrrrrq","qrrtuuuuuuuutrrrrrrrrrrrrrrrrrrrrrrrrq","qrrtuvvvvvuutrrrrrrrrrrrrrrrrrrrrrrrrq","qrrtuuuuuuuutrrrrrrrrrrrrrrrrrrrrrrrrq","qrrtuvvvvuuutrrrrrrrrrrrrrrrrrrrrrrrrq","qrrtuuuuuuuutrrrrrrrrrrrrrrrrrrrrrrrrq","qrrttttttttttrrrrrrrrrrrrrrrrrrrrrrrrq","qrrrrrurrrrrrrrrrrrrrrrrrrrrrrrrrrrrrq","qrrrrrrurrrrrrrrrrrrrrrrrrrrrrrrrrrrrq","qrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrq","qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"]},usage:{idle:["00000000000000000000000000000000000000","0wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww0","0wwwwwwwwwwwxwwwwwwwwwwwwwwwwwwwwwwww0","0wwwhhhhhhhhwxwwwwwwwwwwwwwwwwwwwwwww0","0wwwh222222hwwwwwwwwwwwwwwwwwwwwwwwww0","0wwwh255552hwwwwwwwwwwwwwwwwwwwwwwwww0","0wwwh25h552hwwwwwwwwwwwwwwwwwwwwwwwww0","0wwwh255h52hwwwwwwwwwwwwwwwwwwwwwwwww0","0wwwh255552hwwwwwwwwwwwwwwwwwwwwwwwww0","0wwwh222222hwwwwwwwwwwwwwwwwwwwwwwwww0","0wwwhhhhhhhhwwwwwwwwwwwwwwwwwwwwwwwww0","0wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww0","0wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww0","0wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww0","0wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww0","00000000000000000000000000000000000000"],hover:["oooooooooooooooooooooooooooooooooooooo","oyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyo","oyyyyyyyyyyyxyyyyyyyyyyyyyyyyyyyyyyyyo","oyyyhhhhhhhhyxyyyyyyyyyyyyyyyyyyyyyyyo","oyyyh222222hyyyyyyyyyyyyyyyyyyyyyyyyyo","oyyyh255552hyyyyyyyyyyyyyyyyyyyyyyyyyo","oyyyh25h552hyyyyyyyyyyyyyyyyyyyyyyyyyo","oyyyh255h52hyyyyyyyyyyyyyyyyyyyyyyyyyo","oyyyh255552hyyyyyyyyyyyyyyyyyyyyyyyyyo","oyyyh222222hyyyyyyyyyyyyyyyyyyyyyyyyyo","oyyyhhhhhhhhyyyyyyyyyyyyyyyyyyyyyyyyyo","oyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyo","oyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyo","oyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyo","oyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyo","oooooooooooooooooooooooooooooooooooooo"],press:["22222222222222222222222222222222222222","2pppppppppppppppppppppppppppppppppppp2","2pppppppppppxpppppppppppppppppppppppp2","2ppphhhhhhhhpxppppppppppppppppppppppp2","2ppph222222hppppppppppppppppppppppppp2","2ppph255552hppppppppppppppppppppppppp2","2ppph25h552hppppppppppppppppppppppppp2","2ppph255h52hppppppppppppppppppppppppp2","2ppph255552hppppppppppppppppppppppppp2","2ppph222222hppppppppppppppppppppppppp2","2ppphhhhhhhhppppppppppppppppppppppppp2","2pppppppppppppppppppppppppppppppppppp2","2pppppppppppppppppppppppppppppppppppp2","2pppppppppppppppppppppppppppppppppppp2","2pppppppppppppppppppppppppppppppppppp2","22222222222222222222222222222222222222"],night:["zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz","zAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAz","zAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAz","zAAACCCCCCCCABAAAAAAAAAAAAAAAAAAAAAAAz","zAAAC222222CAAAAAAAAAAAAAAAAAAAAAAAAAz","zAAAC2DDDD2CAAAAAAAAAAAAAAAAAAAAAAAAAz","zAAAC2DCDD2CAAAAAAAAAAAAAAAAAAAAAAAAAz","zAAAC2DDCD2CAAAAAAAAAAAAAAAAAAAAAAAAAz","zAAAC2DDDD2CAAAAAAAAAAAAAAAAAAAAAAAAAz","zAAAC222222CAAAAAAAAAAAAAAAAAAAAAAAAAz","zAAACCCCCCCCAAAAAAAAAAAAAAAAAAAAAAAAAz","zAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAz","zAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAz","zAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAz","zAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAz","zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"]}};
+const BTN_ART={feed:{idle:["00000000000000000000000000000000000000","0llllllllllllllllllllllllllllllllllll0","0llllllmlllllllllllllllllllllllllllll0","0llnnnnnnnnnnllllllllllllllllllllllll0","0lln44444444nllllllllllllllllllllllll0","0lln4gggggg4nllllllllllllllllllllllll0","0lln44444444nllllllllllllllllllllllll0","0lln4ggggg44nllllllllllllllllllllllll0","0lln44444444nllllllllllllllllllllllll0","0lln4gggg444nllllllllllllllllllllllll0","0lln44444444nllllllllllllllllllllllll0","0llnnnnnnnnnnllllllllllllllllllllllll0","0lllll4llllllllllllllllllllllllllllll0","0llllll4lllllllllllllllllllllllllllll0","0llllllllllllllllllllllllllllllllllll0","00000000000000000000000000000000000000"],hover:["oooooooooooooooooooooooooooooooooooooo","o111111111111111111111111111111111111o","o111111m11111111111111111111111111111o","o11nnnnnnnnnn111111111111111111111111o","o11n44444444n111111111111111111111111o","o11n4gggggg4n111111111111111111111111o","o11n44444444n111111111111111111111111o","o11n4ggggg44n111111111111111111111111o","o11n44444444n111111111111111111111111o","o11n4gggg444n111111111111111111111111o","o11n44444444n111111111111111111111111o","o11nnnnnnnnnn111111111111111111111111o","o111114111111111111111111111111111111o","o111111411111111111111111111111111111o","o111111111111111111111111111111111111o","oooooooooooooooooooooooooooooooooooooo"],press:["22222222222222222222222222222222222222","2pppppppppppppppppppppppppppppppppppp2","2ppppppmppppppppppppppppppppppppppppp2","2ppnnnnnnnnnnpppppppppppppppppppppppp2","2ppn44444444npppppppppppppppppppppppp2","2ppn4gggggg4npppppppppppppppppppppppp2","2ppn44444444npppppppppppppppppppppppp2","2ppn4ggggg44npppppppppppppppppppppppp2","2ppn44444444npppppppppppppppppppppppp2","2ppn4gggg444npppppppppppppppppppppppp2","2ppn44444444npppppppppppppppppppppppp2","2ppnnnnnnnnnnpppppppppppppppppppppppp2","2ppppp4pppppppppppppppppppppppppppppp2","2pppppp4ppppppppppppppppppppppppppppp2","2pppppppppppppppppppppppppppppppppppp2","22222222222222222222222222222222222222"],night:["qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq","qrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrq","qrrrrrrsrrrrrrrrrrrrrrrrrrrrrrrrrrrrrq","qrrttttttttttrrrrrrrrrrrrrrrrrrrrrrrrq","qrrtuuuuuuuutrrrrrrrrrrrrrrrrrrrrrrrrq","qrrtuvvvvvvutrrrrrrrrrrrrrrrrrrrrrrrrq","qrrtuuuuuuuutrrrrrrrrrrrrrrrrrrrrrrrrq","qrrtuvvvvvuutrrrrrrrrrrrrrrrrrrrrrrrrq","qrrtuuuuuuuutrrrrrrrrrrrrrrrrrrrrrrrrq","qrrtuvvvvuuutrrrrrrrrrrrrrrrrrrrrrrrrq","qrrtuuuuuuuutrrrrrrrrrrrrrrrrrrrrrrrrq","qrrttttttttttrrrrrrrrrrrrrrrrrrrrrrrrq","qrrrrrurrrrrrrrrrrrrrrrrrrrrrrrrrrrrrq","qrrrrrrurrrrrrrrrrrrrrrrrrrrrrrrrrrrrq","qrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrq","qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"]}};
 const DONG_ART={p:{"?":"#222222","1":"#ffb43c","2":"#7a2a12"},r:["...................","........???........",".......??1??????...","......??1111111?2..",".....??1?????1??2..","??????1?1???1??22..","?1111????1?1??22...","?1??1?22??1??22....","?1??1????1?1???....","?1??1??11???11??...","?1??11????2??11?2..","?1??1??2????????2..","?1111?22?11??2222..","??????2.??11?2.....",".222222.?????2.....","........?11??2.....","........??11?2.....",".........????2.....","..........2222....."]};
 const DONG_ART_EN={p:{"?":"#222222","1":"#ffb43c","2":"#7a2a12"},r:["..........................","..........................","??????....................","?1111?????????????.?????..","?1???1??111??1111???111??.","?1?2?1?1???1?1???1?1???1?2","?1?2?1?1?2?1?1?2?1?1???1?2","?1?2?1?1?2?1?1?2?1??1111?2","?1???1?1???1?1?2?1?????1?2","?1111???111??1?2?1??111??2","??????2????????2????????22",".222222.22222222.22222222.","..........................",".........................."]};
 const BOX_CLOSED={p:{"?":"#2b2233","1":"#c08a52","2":"#e8d5a8","3":"#a16d3a","4":"#f8fafc","5":"#7c4a24"},r:["..??????????????????????????...",".?111111111111221111111111111?.",".?111111111111221111111111111?.",".?333333333333223333333333333?.",".?????????????????????????????.",".?111111111111111111111111111?.",".?111111111111111111111111111?.",".?111111111111111111111111111?.",".?111111111444444441111111111?.",".?1111111114??????41111111111?.",".?111111111444444441111111111?.",".?111111111111111111111111111?.",".?111111111111111111111111111?.",".?111111111111111111111111111?.",".?111111111111111111111111111?.",".?111111111111111111111111111?.",".?111111111111111111111111111?.",".?333333333333333333333333333?.",".?555555555555555555555555555?.",".?????????????????????????????."]};
@@ -257,11 +220,11 @@ const BOX_PARCEL={p:{"?":"#2b2233","1":"#c08a52","2":"#e8d5a8","3":"#a16d3a","4"
    语言跟着外层页面走：外层切了语言就 postMessage 过来（bx-lang），地址栏 ?lang= 也能定。
    这里只放「画布上看得见的字」；接口回来的文字（状态词、提醒）已经是当前语言。 */
 const I18N_ZH={
-"state.run":"进行中","state.arch":"等待首领","state.you":"需要用户决策","state.idle":"空闲",
+"state.run":"进行中","state.arch":"等编程助手","state.you":"需要用户决策","state.idle":"空闲",
 "state.off":"已停用","state.rest":"歇着","state.fail":"失败","state.config":"配置有问题","state.appr":"审查中",
 "state.done":"已完成","state.block":"已拦截",
 "phase.day":"白天","phase.dusk":"傍晚","phase.night":"夜晚","phase.dawn":"清晨",
-"alert.summon":"叫醒首领","alert.addLeader":"再加一个首领","alert.more":"还有 {n} 条",
+"alert.summon":"叫醒编程助手","alert.addLeader":"加一个编程助手","alert.more":"还有 {n} 条",
 "st.nap":"午睡中","st.meeting":"开会中","st.todoN":"有 {n} 条待办","st.noTodo":"无待办",
 "st.yourCall":"待你拍板","st.waiting":"等待中","st.hasTodo":"有待办","st.hasTodoN":"有待办 {n}",
 "st.delivering":"交活中","st.working":"工作中","st.brew":"煮咖啡中","st.drink":"喝咖啡中",
@@ -273,7 +236,7 @@ const I18N_ZH={
 "board.todo":"待办 {n}",
 "meet.assigning":"派活中","meet.reviewing":"验收中",
 "q.off":"已停用","q.noData":"无数据","q.left":"剩余 {n}%","q.yourCall":"需要你拍板",
-"p.todoTitle":"首领待办 {n}","p.from":"从 {t}","p.source":"，来源 {s}",
+"p.todoTitle":"待办 {n}","p.from":"从 {t}","p.source":"，来源 {s}",
 "p.sep":"，","p.paren":"（{v}）","p.paren2":"{a}，{b}",
 "p.notReady":"明细还没算出来，等下一次刷新","p.noTodo":"没有待办",
 "p.howTo":"点标题去看板：通过、打回、再派一次、撤掉都在那儿",
@@ -285,27 +248,26 @@ const I18N_ZH={
 "lv.title":"最近的动作","lv.read":"读","lv.edit":"改","lv.bash":"跑命令","lv.think":"在想",
 "t.noData":"无数据","t.left":"剩余 {n}%",
 "d.sample":"数据：sample.json","d.builtin":"数据：内置样例","d.office":"数据：/api/office",
-"d.leader":"首领",
+"d.leader":"编程助手",
 "party.celebrate":"庆祝中","party.wrapup":"收工会中","party.postmortem":"复盘中",
 "demo.running":"进行中","demo.bug":"#491 修一个小 bug","demo.test":"写单元测试",
 "demo.minutes":"整理会议纪要","demo.analysis":"跑一遍数据分析","demo.ppt":"做 3 页 PPT 草稿",
 "demo.justGot":"刚收到派活","demo.zeroAgo":"0 秒前","demo.idle":"空闲","demo.justReview":"刚交审",
 "demo.model":"通义 Qwen","demo.doubao":"豆包","demo.hunyuan":"混元","demo.step":"阶跃",
-"demo.piScript":"Pi 脚本","demo.memberLabel":"打工猫 {id}",
+"demo.piScript":"Pi 脚本","demo.memberLabel":"帮手 {id}",
 "top.brand":"猫猫盒子","top.calls":"今日调用","top.okRate":"成功率","top.running":"进行中",
-"top.youDecide":"需要用户决策","top.themeTitle":"自动：跟本机时间走，时间点在设置页改；白天 / 夜晚：固定住，存在本机",
+"top.youDecide":"需要用户决策",
 "top.channel":"模型通道","top.list":"列表","top.office":"办公室",
 "top.foot":"点猫看详情。猫猫是原创像素画。",
-"theme.auto":"自动","theme.dawn":"清晨","theme.day":"白天","theme.dusk":"傍晚","theme.night":"夜晚",
-"demo.label":"演示：","demo.assign":"模拟派活","demo.done":"模拟完成","demo.youDecide":"首领要决策",
+"demo.label":"演示：","demo.assign":"模拟派活","demo.done":"模拟完成","demo.youDecide":"编程助手要决策",
 "demo.offline":"切换离线","demo.channels":"通道数","demo.skin":"皮肤",
 "smp.you":"需要用户决策",
 "smp.run":"进行中",
-"smp.waitLead":"等待TeamLeader",
+"smp.waitLead":"等编程助手",
 "smp.idle":"空闲",
 "smp.sub.call":"等你拍板",
 "smp.sub.piPr":"Pi，PR",
-"smp.sub.waitLead":"1 件未开始，等待TeamLeader派活或唤醒",
+"smp.sub.waitLead":"1 件未开始，等编程助手派活或叫醒",
 "smp.sub.idle6":"空闲 6 分钟，可派活",
 "smp.model.cursor":"Cursor（本机）",
 "smp.chan.cursor":"Cursor 本机",
@@ -331,11 +293,11 @@ const I18N_ZH={
 "smp.arch":"待办 4：没回的问题 1，球在你的 PR/issue 0，可派工位 0，派了没开工 3",
 };
 const I18N_EN={
-"state.run":"Working","state.arch":"Waiting for the leader","state.you":"Needs your call",
+"state.run":"Working","state.arch":"Waiting for the coding assistant","state.you":"Needs your call",
 "state.idle":"Idle","state.off":"Disabled","state.rest":"On a break","state.fail":"Failed","state.config":"Config problem",
 "state.appr":"In review","state.done":"Done","state.block":"Blocked",
 "phase.day":"Day","phase.dusk":"Dusk","phase.night":"Night","phase.dawn":"Dawn",
-"alert.summon":"Wake the leader","alert.addLeader":"Add another leader","alert.more":"{n} more",
+"alert.summon":"Wake the coding assistant","alert.addLeader":"Add a coding assistant","alert.more":"{n} more",
 "st.nap":"Napping","st.meeting":"In a meeting","st.todoN":"{n} to do","st.noTodo":"Nothing to do",
 "st.yourCall":"Your call","st.waiting":"Waiting","st.hasTodo":"Has to-do","st.hasTodoN":"{n} to do",
 "st.delivering":"Delivering","st.working":"Working","st.brew":"Brewing coffee","st.drink":"Drinking coffee",
@@ -348,7 +310,7 @@ const I18N_EN={
 "board.todo":"To-do {n}",
 "meet.assigning":"Assigning","meet.reviewing":"Reviewing",
 "q.off":"Off","q.noData":"No data","q.left":"{n}% left","q.yourCall":"Needs your call",
-"p.todoTitle":"Leader to-do {n}","p.from":"from {t}","p.source":", source {s}",
+"p.todoTitle":"To-do {n}","p.from":"from {t}","p.source":", source {s}",
 "p.sep":", ","p.paren":"({v})","p.paren2":"{a}, {b}",
 "p.notReady":"Details not computed yet, they come with the next refresh","p.noTodo":"Nothing to do",
 "p.howTo":"Click a title to open the board: accept, send back, try again or drop it there",
@@ -360,28 +322,26 @@ const I18N_EN={
 "lv.title":"Recent actions","lv.read":"Reading","lv.edit":"Editing","lv.bash":"Running","lv.think":"Thinking",
 "t.noData":"No data","t.left":"{n}% left",
 "d.sample":"Data: sample.json","d.builtin":"Data: built-in sample","d.office":"Data: /api/office",
-"d.leader":"leader",
+"d.leader":"coding assistant",
 "party.celebrate":"Celebrating","party.wrapup":"Wrapping up","party.postmortem":"Post-mortem",
 "demo.running":"Working","demo.bug":"#491 fix a small bug","demo.test":"Write unit tests",
 "demo.minutes":"Write up the meeting notes","demo.analysis":"Run the data analysis",
 "demo.ppt":"Draft a 3-slide deck","demo.justGot":"Just got a card","demo.zeroAgo":"0s ago",
 "demo.idle":"Idle","demo.justReview":"Just handed in","demo.model":"Qwen","demo.doubao":"Doubao",
-"demo.hunyuan":"Hunyuan","demo.step":"Step","demo.piScript":"Pi script","demo.memberLabel":"Worker cat {id}",
+"demo.hunyuan":"Hunyuan","demo.step":"Step","demo.piScript":"Pi script","demo.memberLabel":"Helper {id}",
 "top.brand":"agentboxbox","top.calls":"Calls today","top.okRate":"Success rate","top.running":"Working",
 "top.youDecide":"Needs your call",
-"top.themeTitle":"Auto: follows the clock on this computer, change the times on the settings page; Day / Night: fixed, kept on this computer",
 "top.channel":"App","top.list":"List","top.office":"Office",
 "top.foot":"Click a cat to see the details. The cats are original pixel art.",
-"theme.auto":"Auto","theme.dawn":"Dawn","theme.day":"Day","theme.dusk":"Dusk","theme.night":"Night",
-"demo.label":"Demo:","demo.assign":"Simulate assign","demo.done":"Simulate done","demo.youDecide":"Leader decides",
+"demo.label":"Demo:","demo.assign":"Simulate assign","demo.done":"Simulate done","demo.youDecide":"Coding assistant decides",
 "demo.offline":"Toggle offline","demo.channels":"Channels","demo.skin":"Skin",
 "smp.you":"Needs your call",
 "smp.run":"Working",
-"smp.waitLead":"Waiting for the leader",
+"smp.waitLead":"Waiting for the coding assistant",
 "smp.idle":"Idle",
 "smp.sub.call":"Waiting for you to decide",
 "smp.sub.piPr":"Pi, PR",
-"smp.sub.waitLead":"1 card not started, waiting for the leader to assign or wake it",
+"smp.sub.waitLead":"1 task not started, waiting for the coding assistant",
 "smp.sub.idle6":"Idle for 6 minutes, ready for work",
 "smp.model.cursor":"Cursor (local)",
 "smp.chan.cursor":"Cursor on this computer",
@@ -457,11 +417,9 @@ function uiLang(){if(LANG_SET)return LANG_SET;const q=Q.get("lang");if(q==="en"|
   try{const m=localStorage.getItem("bx-lang");if(m==="en"||m==="zh")return m}catch(e){}return "zh"}
 function setUiLang(l){LANG_SET=(l==="en"||l==="zh")?l:null;try{localStorage.setItem("bx-lang",LANG_SET||"zh")}catch(e){}
   try{document.cookie="bx-lang="+(LANG_SET||"zh")+"; path=/; SameSite=Lax"}catch(e){}}
-/* 外层换语言：跟着换（画布每帧重画，字自己就变了；主题弹层要重画一次） */
+/* 外层换语言：跟着换（画布每帧重画，字自己就变了） */
 function applyUiLang(l){setUiLang(l);const lang=uiLang();document.documentElement.lang=lang==="en"?"en":"zh-CN";
-  applyTr(document);
-  const pop=document.getElementById("theme-pop");
-  if(pop&&!pop.hidden&&typeof renderThemePop==="function")renderThemePop()}
+  applyTr(document)}
 document.documentElement.lang=uiLang()==="en"?"en":"zh-CN";   /* 地址栏里可能已经带着语言 */
 applyTr(document);
 
@@ -474,7 +432,7 @@ const stateWord=s=>(STATE[s]||["state.idle","#8d8d9b"])[0];   /* 状态词走词
 
 /* ===================== 昼夜（assets/design/office-daynight/spec.md，UI 组 ）=====================
    只换房间的光和配色，布局 / 猫 / 纸箱 / 气泡 / 告警全部不动。四套色表 + 按分钟插值；
-   自动档跟本机时间（四个时间点可在设置页改），手动档白天 / 夜晚存本机 localStorage。 */
+   配色一律跟本机时间走（四个时间点可在设置页改）。 */
 /* v2 大窗天空 / 光影参数（assets/design/office-v2/spec.md 第 3–5 节）：四个时段各一套，过渡时段和 PAL 同一节奏按分钟插值。
    s0/s1 天空渐变，b0/b1 前后两排楼，win 楼窗灯色，lit 亮灯比例，fr 窗框色，sun 太阳/月亮 [x,y,色]，sg* 光晕，
    patch/pa/L/dx 地上窗形光斑（色 / 透明度 / 长度 / 偏移），vx/vy/sa/sc 影子（方向系数 / 不透明度 / 色）。 */
@@ -500,9 +458,10 @@ function themeAuto(date){ /* 自动档：按本机时间算当前该是哪套色
     sky:k<.5?skyLerp(SKY_NIGHT,SKY_DAWN,k*2):skyLerp(SKY_DAWN,SKY_DAY,(k-.5)*2)}}
   return{phase:"night",pal:PAL_NIGHT,sky:SKY_NIGHT};
 }
-const THEME_MODES=["auto","dawn","day","dusk","night"];   /* 五档 = 自动 / 清晨 / 白天 / 傍晚 / 夜晚（存本机 bx-office-theme） */
-function themeMode(){try{const m=localStorage.getItem("bx-office-theme");return THEME_MODES.indexOf(m)>=0?m:"auto"}catch(e){return "auto"}}
-function setThemeMode(m){try{localStorage.setItem("bx-office-theme",THEME_MODES.indexOf(m)>=0?m:"auto")}catch(e){}applyTheme(true)}
+const THEME_MODES=["auto","dawn","day","dusk","night"];   /* 昼夜只有「跟电脑时间」一档；其余档位只给 ?phase= 和测试钩子用 */
+let THEME_MODE="auto";                                  /* 当前档：只存在内存里，用户界面里没有昼夜开关了 */
+function themeMode(){return THEME_MODE}
+function setThemeMode(m){THEME_MODE=THEME_MODES.indexOf(m)>=0?m:"auto";applyTheme(true)}
 function applyTheme(force){ /* 每分钟一次；页面刚打开直接到当前时段的颜色，不播过渡 */
   const mode=themeMode(),d=new Date(Date.now()),phx=Q.get("phase");   /* ?phase=dawn|day|dusk|night：固定时段（预览 / 截图 / 测试用） */
   const PALS={dawn:PAL_DAWN,day:PAL_DAY,dusk:PAL_DUSK,night:PAL_NIGHT};
@@ -515,13 +474,10 @@ function applyTheme(force){ /* 每分钟一次；页面刚打开直接到当前�
   const rs=document.documentElement.style;rs.setProperty("--bg",PAL.bg);rs.setProperty("--bg2",PAL.bg2);rs.setProperty("--txt",PAL.txt);rs.setProperty("--line",
     PAL.line);
   const lab=$("#theme-label");if(lab)lab.textContent=label;
-  document.querySelectorAll("#theme-seg button").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));
   if(changed||force){try{if(parent&&parent!==window)parent.postMessage({type:"bx-office-theme",phase:r.phase,label,mode,bg:PAL.bg},"*")}catch(e){}}
 }
-addEventListener("storage",e=>{if(e.key==="bx-office-theme")applyTheme(true)});
 addEventListener("message",e=>{const m=e.data||{};
-  if(m.type==="bx-office-theme-set")setThemeMode(m.mode);
-  else if(m.type==="bx-unread")UNREAD={feed:+m.feed||0,usage:+m.usage||0}   /* 首页报过来的未读数（动态 / 用量） */
+  if(m.type==="bx-unread")UNREAD={feed:+m.feed||0}   /* 首页报过来的未读数（动态） */
   else if(m.type==="bx-lang")applyUiLang(m.lang)});   /* the outer page switched language: follow it */
 const ACCENTS=["#5aa9ff","#a78bfa","#ff9f43","#2dd4bf","#f472b6","#a3e635","#facc15","#60a5fa"];
 /* 语言那几个（Q / LANG_SET / uiLang / applyUiLang）在 01_i18n.js 里：词表要先能查 */
@@ -622,7 +578,7 @@ const g=lo.getContext("2d");
 function fit(){if(EMBED){const k=Math.max(.1,Math.min((innerWidth-2)/WW,(innerHeight-2)/WH));
   cv.style.width=Math.floor(WW*k)+"px";cv.style.height=Math.floor(WH*k)+"px"}
   const w=cv.clientWidth||960;S=Math.max(2,Math.ceil(w*(devicePixelRatio||1)/WW));
-  cv.width=WW*S;cv.height=WH*S;placePartyPop();placeThemePop()}
+  cv.width=WW*S;cv.height=WH*S;placePartyPop()}
 addEventListener("resize",fit);
 function R(x,y,w,h,c){g.fillStyle=c;g.fillRect(x,y,w,h)}           // 世界坐标画矩形（g 已缩放 LOK）
 function shade(hex,k){const n=parseInt(hex.slice(1),16);let r=n>>16,gg=(n>>8)&255,b=n&255;const f=v=>clamp(Math.round(k<0?v*(1+k):v+(255-v)*k),0,255);
@@ -1012,6 +968,7 @@ const GATHER_SPOTS=[[194,164],[281,164],[162,138],[314,138],[122,138],[354,138]]
 let ACTLOG=[];
 let STATIONS=[], CH={}, ENVS=[], PUFFS=[];
 const MAX_WS=6;
+const PENDING_TIMEOUT_MS=20000;   /* 派活动画卡住这么久就不等了：状态直接跟上 feed */
 let SLOT_MEM={};   /* 没给 slot 的老数据：记住谁坐哪，工位数量变化时其它猫不挪 */
 function slotFor(chans){ /* 频道 → 槽位：feed 给了 slot（"A"…"F"）就坐自己的；没给的按顺序补空位，坐过的记住 */
   const out={},used=new Set();
@@ -1024,9 +981,12 @@ function syncData(d){
   DATA=d;const chans=(d.channels||[]).filter((c,i,a)=>c.role==="lead"||a.filter(x=>x.role!=="lead").indexOf(c)<MAX_WS);const prev=CH;CH={};
   const slots=slotFor(chans);
   STATIONS=[];let wi=0;
+  /* 编程助手可以有好几个：老板桌那一排并排坐，按顺序左右摊开（一个时还在正中间） */
+  const leads=chans.filter(c=>c.role==="lead").map(c=>c.id);
+  const leadXY=id=>{const n=leads.length,k=leads.indexOf(id),gap=n>3?44:60;return{x:BOSS.x+(k-(n-1)/2)*gap,y:BOSS.y}};
   const evDriven=Array.isArray(d.events);   /* 核心给了事件流：开会 / 丢信全按事件来，状态差异不再自己猜 */
   chans.forEach((c,i)=>{
-    const lead=c.role==="lead", p=lead?BOSS:{x:SLOT_POS[slots[c.id]][0],y:SLOT_POS[slots[c.id]][1]};
+    const lead=c.role==="lead", p=lead?leadXY(c.id):{x:SLOT_POS[slots[c.id]][0],y:SLOT_POS[slots[c.id]][1]};
     const st={id:c.id,lead,slot:lead?"leader":slots[c.id],x:p.x,y:p.y,seed:hash(c.id)%997,accent:lead?null:(c.accent||ACCENTS[wi%ACCENTS.length])};
     if(!lead)wi++;
     STATIONS.push(st);
@@ -1034,17 +994,21 @@ function syncData(d){
     const lk=c.look&&typeof c.look==="object"?c.look:null;   /* 工位配了固定装扮（猫 + 配饰）就按它画；没有 look 的老工位照老规矩轮流分猫 */
     const catNo=lk&&lk.cat>=1&&lk.cat<=8?lk.cat:(lead?1:((c.skin&&c.skin.cat&&c.skin.cat>1)?c.skin.cat:[2,4,5,3,6][(wi-1)%5]));
     if(!ch){ch={id:c.id,x:p.x,y:p.y+3,face:1,inBox:true,act:"sit",t:rnd(0,5),actT:0,actDur:0,cat:catNo,state:c.state,bossAnim:"sit",
+      hideOpen:false,pendingSince:0,
       workScene:WORK_SCENES[st.seed%3],playScene:PLAY_SCENES[(hash(c.id+"p"))%4],path:[]};ch.shown=c.state}
-    if(isNew&&c.pending_open)ch.spawnHide=true;   /* 第 6 条：刚招、还在开箱 → 先不画它，等开箱动画演完再出来 */
+    if(isNew&&c.pending_open){ch.spawnHide=true;ch.hideOpen=true}   /* 第 6 条：刚招、还在开箱 → 先不画它，等开箱动画演完再出来 */
     else if(!evDriven&&ch.shown!==c.state&&c.state==="run"&&ch.shown!=="run"&&!lead){dispatch(ch,st,c.state)}
     else if(!lead&&ch.shown==="run"&&c.state==="idle"&&!ch.pending){ch.deliver=true;ch.goal=null;ch.shown=c.state}
     /* 刚做完 → 抱文件去交活（和 TeamLeader 进会议室验收）；shown 要跟上，否则每次轮询都重新交一遍 */
     else if(!ch.pending)ch.shown=c.state;
     if(!lead&&c.state==="run"&&ch.state!=="run")sceneDrop(c.id,"assign");   /* 被派活：立刻退出场景回工位 */
-    ch.cat=catNo;ch.look=lk;ch.data=c;ch.st=st;ch.state=ch.pending?ch.shown:c.state;CH[c.id]=ch;
+    ch.cat=catNo;ch.look=lk;ch.data=c;ch.st=st;
+    if(ch.hideOpen&&!c.pending_open&&!slotBusy(st.slot)){ch.hideOpen=false;ch.spawnHide=false}   /* 后端不再说它「刚招、还没开箱」：在干活的猫放出来 */
+    ch.state=ch.pending?ch.shown:c.state;CH[c.id]=ch;
   });
   STATIONS.sort((a,b)=>a.y-b.y);
   if(evDriven)applyEvents(d.events);
+  catchUpPending(Date.now(),false);   /* 派活动画卡住太久：状态直接跟上 feed */
   feedAnimSync(prev);   /* live 模式下 feed 里新增 / 消失的打工猫播上岗 / 抬走动画（页面刚打开那次不播） */
   renderStrip();renderList();renderAlertBar();if(OPEN)openDrawer(OPEN);
 }
@@ -1070,21 +1034,29 @@ function applyEvents(evs){
 function meet(ch,why){ /* 开会：不丢信封，TeamLeader 小跑进会议室，猫也去；开完各自回座 */
   startMeeting(ch.id,why);ch.pending=null;ch.shown=ch.state=ch.data.state;
 }
-function envelope(ch,st,fromCh){ /* 丢信：从发信方（缺省 TeamLeader 的电脑）弧线飞到这只猫，落地冒星星 + 欢呼；不开会、不改状态 */
-  const from=fromCh&&!fromCh.st.lead?{x:fromCh.x,y:fromCh.y-20}:{x:BOSS.x+34,y:BOSS.y-30};
+function envelope(ch,st,fromCh){ /* 丢信：从发信方（缺省派这张活的编程助手的电脑）弧线飞到这只猫，落地冒星星 + 欢呼；不开会、不改状态 */
+  const boss=fromCh&&fromCh.st.lead?fromCh:Object.values(CH).find(c=>c.st&&c.st.lead);
+  const from=fromCh&&!fromCh.st.lead?{x:fromCh.x,y:fromCh.y-20}:{x:(boss?boss.st.x:BOSS.x)+34,y:BOSS.y-30};
   const to=ch.inBox?{x:st.x,y:st.y-24}:{x:ch.x,y:ch.y-24};
   const dist=Math.hypot(to.x-from.x,to.y-from.y);
   ENVS.push({ch,from,to,t:0,dur:.8+dist/170,arc:Math.min(26,dist*.3)+6,mail:true});
-  const boss=Object.values(CH).find(c=>c.st&&c.st.lead);
   if(!fromCh||fromCh.st.lead){if(boss)boss.toss=.5}else fromCh.toss=.5;
 }
 function dispatch(ch,st,ns){ // 老路（样例 / 演示，没有事件流）：信封飞过去，落地后再切状态，同时开会
   const from={x:BOSS.x+34,y:BOSS.y-30};const to=ch.inBox?{x:st.x,y:st.y-24}:{x:ch.x,y:ch.y-24};
-  ch.pending=ns;const dist=Math.hypot(to.x-from.x,to.y-from.y);
+  ch.pending=ns;ch.pendingSince=Date.now();const dist=Math.hypot(to.x-from.x,to.y-from.y);
   ENVS.push({ch,from,to,t:0,dur:.8+dist/170,arc:Math.min(26,dist*.3)+6});
   startMeeting(ch.id,"assign");
   const boss=Object.values(CH).find(c=>c.st&&c.st.lead)||Object.values(CH)[0];
   if(boss&&boss.st&&boss.st.lead){boss.toss=.5}
+}
+/* 派活动画没演完（切走窗口、动画卡住）：不等它落，直接用 feed 给的最新状态 */
+function catchUpPending(now,force){
+  for(const id in CH){const ch=CH[id];if(!ch||!ch.pending)continue;
+    if(!force&&now-(ch.pendingSince||0)<PENDING_TIMEOUT_MS)continue;
+    ch.state=ch.shown=ch.data&&ch.data.state?ch.data.state:ch.state;
+    ch.pending=null;ch.goal=null;ch.pendingSince=0;
+    ENVS=ENVS.filter(e=>e.ch!==ch||e.mail)}   /* 那封没落地的信别再来改状态 */
 }
 
 /* ===================== 行为引擎 ===================== */
@@ -1568,8 +1540,7 @@ function drawRoom(t){
     "#57534e");R(x+1.2,y+4.3,3,.5,"#57534e")}   /* 一条待办一张便利贴，两排最多 8 张 */
   // 霓虹牌
   g.globalAlpha=.18+.04*Math.sin(t*2);R(380,11,88,17,"#e10600");g.globalAlpha=1;R(382,13,84,13,"#1a0b0d");
-  drawThemeSwitch();   // 昼夜开关（霓虹牌正下方）
-  drawDockBtns();      // 动态 / 用量（画面最左边，只在嵌进首页时画）
+  drawDockBtns();      // 动态（画面最左边，只在嵌进首页时画）
   // 绿植（v2：右边那盆去掉，只剩这一盆，在挂钟左边）
   for(const px of [100]){R(px,48,9,12,"#7c4a24");R(px-1,47,11,2,"#92582c");for(let i=0;i<7;i++){const a=-1.3+i*.45;R(px+4.5+Math.cos(a)*7-1,
     44-Math.abs(Math.sin(a))*8+Math.sin(t+i)*.5,3,2,i%2?"#16a34a":"#22c55e")}}
@@ -1919,7 +1890,10 @@ hi.fillStyle="#ff4d4f";let tw=0;for(const ch of lab)tw+=hi.measureText(ch).width
     const lx=st.x+(st.lead?14:12),ly=st.y+9;
     txt(catNameOf(d),lx,ly,{sz:st.lead?5.2:4.7,b:1,c:st.lead?PAL.nameLead:PAL.name});   /* 工位名只画一行：它的名字，没名字退回标签 */
     const sw=statusWord(ch);
-    txt(sw,lx,ly+6.2,{sz:4.2,c:s[1]});
+    /* 编程助手名字下面写它管的项目：几个编程助手并排坐时靠这个分清；状态词往下挪一行 */
+    const pj=st.lead&&d.project?d.project:"";
+    if(pj)txt(pj,lx,ly+5.6,{sz:3.8,c:PAL.name});
+    txt(sw,lx,ly+(pj?11:6.2),{sz:4.2,c:s[1]});
     if(ch.hp){const left=d.quota_left_pct,lx0=ch.hp.x+ch.hp.w+1.5,rEdge=lx0+22>WW;   /* v2：靠右墙的猫（会议室右座）标签改画在血条左边，不被墙截掉 */
       txt(ch.state==="off"?TR("q.off"):left==null?TR("q.noData"):TR("q.left",{n:left}),rEdge?ch.hp.x-1.5:lx0,ch.hp.y+2.6,{sz:3.4,al:rEdge?"right":"left",
         c:ch.state==="off"||left==null?"#8d8d9b":left<10?"#ff6b6b":PAL.quota})}
@@ -1933,8 +1907,6 @@ hi.fillStyle="#ff4d4f";let tw=0;for(const ch of lab)tw+=hi.measureText(ch).width
   if(HOVER){const ch=CH[HOVER];if(ch){const hb=SKIN.hit(ch);hi.strokeStyle="rgba(255,255,255,.35)";hi.lineWidth=Math.max(1,S*.3);hi.setLineDash([S,S]);
     rr(W2(hb.x),W2(hb.y),W2(hb.w),W2(hb.h),S*2);hi.stroke();hi.setLineDash([])}}
   if(ARC_HOVER)txt(uiLang()==="en"?"Party time":"聚会时间",ARCADE.foot[0],ARCADE.foot[1]-ARCADE.h-3.5,{sz:4.6,b:1,c:"#1f1a24",bg:"#fffdf7",bd:"#2b1d12"});
-  /* 街机悬停冒一行小字 */
-  if(SW_HOVER)txt(modeName(themeMode()),SWITCH.x-3,SWITCH.y+17,{al:"right",sz:4.6,b:1,c:"#1f1a24",bg:"#fffdf7",bd:"#2b1d12"});   /* 开关悬停冒当前档名 */
   if(EMBED)for(const b of DOCK_BTN){   /* 按钮上的字 + 未读数 */
     const en=uiLang()==="en";
     txt(en?b.en:b.zh,b.x+14,b.y+11.5,{al:"left",sz:en?3.3:3.6,b:1,c:"#f8fafc"});
@@ -2345,8 +2317,9 @@ function tick(dt){T+=dt;sceneTick();
   drawDongFx();drawSayFx(dt);   /* 像素「咚」+ say 的像素对话气泡（最顶层） */
   drawInvite(T);                /* –首领的邀请气泡（最顶层） */
 }
-document.addEventListener("visibilitychange",()=>{if(document.hidden){RUN=false}else if(!RUN&&MODE==="office"){RUN=true;last=performance.now();
-  requestAnimationFrame(frame)}});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){RUN=false}else{ /* 窗口又露出来了：没落地的派活动画直接跟上 feed */
+  catchUpPending(Date.now(),true);refreshLive();
+  if(!RUN&&MODE==="office"){RUN=true;last=performance.now();requestAnimationFrame(frame)}}});
 
 /* ===================== 交互：点击 → 详情抽屉 ===================== */
 let OPEN=null,HOVER=null;
@@ -2364,17 +2337,19 @@ function todoHtml(){const a=(DATA&&DATA.arch)||{},it=a.items||[];const hm=s=>s?S
 cv.addEventListener("mousemove",e=>{const p=worldPt(e);
   const inv=inviteGeom();INV_HOVER=!!inv&&p.x>=inv.x0&&p.x<=inv.x0+inv.w&&p.y>=inv.y0&&p.y<=inv.y0+inv.h;   /* 街机 / 邀请气泡的悬停态 */
   ARC_HOVER=arcadeHit(p);
-  SW_HOVER=switchHit(p);BTN_HOVER=dockBtnHit(p);       /* 昼夜开关 / 动态用量按钮的悬停态 */
-  const h=(ARC_HOVER||INV_HOVER||SW_HOVER||BTN_HOVER)?null:hitTest(p);HOVER=h&&h!=="__todo"?h:null;
-  cv.style.cursor=(ARC_HOVER||INV_HOVER||SW_HOVER||BTN_HOVER||HOVER)?"pointer":"default";
+  BTN_HOVER=dockBtnHit(p);       /* 动态按钮的悬停态 */
+  const h=(ARC_HOVER||INV_HOVER||BTN_HOVER)?null:hitTest(p);HOVER=h&&h!=="__todo"?h:null;
+  cv.style.cursor=(ARC_HOVER||INV_HOVER||BTN_HOVER||HOVER)?"pointer":"default";
   const c=HOVER&&CH[HOVER];
-  cv.title=SW_HOVER?modeName(themeMode()):BTN_HOVER?(uiLang()==="en"?BTN_HOVER.en:BTN_HOVER.zh):ARC_HOVER?(uiLang()==="en"?"Party time":"聚会时间")
+  cv.title=BTN_HOVER?(uiLang()==="en"?BTN_HOVER.en:BTN_HOVER.zh):ARC_HOVER?(uiLang()==="en"?"Party time":"聚会时间")
   :INV_HOVER?inviteWord(inv.kind):c?`${c.data.label}（${c.data.name||""}）：${statusTip(c)}`:""});
-cv.addEventListener("mouseleave",()=>{HOVER=null;ARC_HOVER=false;INV_HOVER=false;SW_HOVER=false;BTN_HOVER=null;SW_PRESS=false;BTN_PRESS=null});
-cv.addEventListener("mousedown",e=>{const p=worldPt(e);SW_PRESS=switchHit(p);BTN_PRESS=dockBtnHit(p)});   /* 按下的样子 */
-addEventListener("mouseup",()=>{SW_PRESS=false;BTN_PRESS=null});
-cv.addEventListener("click",e=>{const p=worldPt(e);if(sayClick(p))return;if(inviteClick(p))return;if(switchClick(p)){e.stopPropagation();
-return}if(dockBtnClick(p)){e.stopPropagation();return}if(arcadeClick(p)){e.stopPropagation();return}const h=hitTest(p);if(h)openDrawer(h);
+cv.addEventListener("mouseleave",()=>{HOVER=null;ARC_HOVER=false;INV_HOVER=false;BTN_HOVER=null;BTN_PRESS=null});
+cv.addEventListener("mousedown",e=>{const p=worldPt(e);BTN_PRESS=dockBtnHit(p)});   /* 按下的样子 */
+addEventListener("mouseup",()=>{BTN_PRESS=null});
+cv.addEventListener("click",e=>{const p=worldPt(e);if(sayClick(p))return;if(inviteClick(p))return;
+  if(dockBtnClick(p)){e.stopPropagation();return}
+  if(arcadeClick(p)){e.stopPropagation();return}
+  const h=hitTest(p);if(h)openDrawer(h);
   else closeDrawer()});
 $("#dx").onclick=closeDrawer;
 function closeDrawer(){OPEN=null;$("#drawer").classList.remove("open");stopLive()}
@@ -2433,7 +2408,6 @@ document.querySelectorAll(".seg button[data-v]").forEach(b=>b.onclick=()=>{docum
   x===b));MODE=b.dataset.v;
   $("#cv").hidden=MODE!=="office";$("#list").hidden=MODE!=="list";try{localStorage.setItem("bx-office-mode",MODE)}catch(e){}
   if(MODE==="office"&&!RUN){RUN=true;last=performance.now();requestAnimationFrame(frame)}else if(MODE!=="office")RUN=false});
-document.querySelectorAll("#theme-seg button").forEach(b=>b.onclick=()=>setThemeMode(b.dataset.m));
 async function loadThemeTimes(base){ /* 四个时间点在设置页改；核心没在跑就用默认 */
   try{const r=await fetch((base||"")+"/api/settings",{cache:"no-store"});if(!r.ok)return;const s=await r.json();const t=s.office_theme_times;
     if(t&&typeof t==="object"){THEME_TIMES=Object.assign({},THEME_TIMES,t);applyTheme(true)}}catch(e){}
@@ -2467,8 +2441,7 @@ ss.onchange=()=>{SKIN=SKINS[ss.value];for(const id in CH){const ch=CH[id];ch.goa
 /* 接真核心（?live=）时「模拟派活」这排调试按钮不露，要看加 ?demo=1 */
 if(Q.get("demo")==="0"||(Q.get("live")&&Q.get("demo")!=="1"))$("#demo").hidden=true;
 
-/* 聚会街机 / 昼夜开关 / 动态用量按钮的立绘（ARCADE_ART / MENU_ART / SWITCH_ART /
-   BTN_ART / MODE_ART / DOT_ART 和调色板 APAL / NPAL）在 art/ 数据文件里，
+/* 聚会街机 / 动态按钮的立绘（ARCADE_ART / MENU_ART / BTN_ART / DOT_ART 和调色板 APAL / NPAL）在 art/ 数据文件里，
    build.py 拼接时生成同名的 JS 常量，见 office/build/build.py 的 art_js()。 */
 
 /* ===================== =====================
@@ -2531,49 +2504,18 @@ $("#party-pop").addEventListener("click",e=>e.stopPropagation());
 document.addEventListener("click",e=>{const p=$("#party-pop");if(p&&!p.hidden&&!p.contains(e.target))p.hidden=true});
 
 /* ===================== =====================
-   首页顶栏下面那一行（#dock：动态 / 用量 + 自动 / 白天 / 夜晚）没了，入口都挪进画布里：
-   - 霓虹牌正下方挂一个昼夜开关（48×28，素材逐像素搬进代码）：点它弹五档菜单（自动 / 清晨 / 白天 / 傍晚 / 夜晚），
-     旋钮指向当前档；悬停冒一行当前档名。档位存本机（bx-office-theme），照旧 postMessage 给首页改背景色。
-   - 画面最左边挂「动态」「用量」两个按钮（38×16，并排一行）：点它让首页开同名面板；只在嵌进首页时（?embed=1）画，
-     单独打开 /office 不画。未读数由首页 postMessage 过来（bx-unread），红点 + 数字画在按钮右上角。 */
-const SWITCH={x:392,y:30,w:48,h:28};                 /* 霓虹牌正下方（MANIFEST：392,30） */
-const MODE_ORDER=["auto","dawn","day","dusk","night"];
-const MODE_NAME={auto:{zh:"自动",en:"Auto"},dawn:{zh:"清晨",en:"Dawn"},day:{zh:"白天",en:"Day"},dusk:{zh:"傍晚",en:"Dusk"},night:{zh:"夜晚",en:"Night"}};
-const DOCK_BTN=[{k:"feed",panel:"tl",x:8,y:12,w:38,h:16,zh:"动态",en:"Activity"},
-                {k:"usage",panel:"tok",x:50,y:12,w:38,h:16,zh:"用量",en:"Usage"}];
-let SW_HOVER=false,SW_PRESS=false,BTN_HOVER=null,BTN_PRESS=null;    /* 这一帧鼠标在开关 / 哪个按钮上 */
-let UNREAD={feed:0,usage:0};                         /* 首页报过来的未读数（bx-unread） */
-function modeName(m){const n=MODE_NAME[m]||MODE_NAME.auto;return uiLang()==="en"?n.en:n.zh}
-function switchRect(){return{x:SWITCH.x,y:SWITCH.y,w:SWITCH.w,h:SWITCH.h}}
-function switchHit(p){const r=switchRect();return p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h}
+   首页顶栏下面那一行（#dock）没了，入口都挪进画布里：
+   - 画面最左边挂一个「动态」按钮（38×16）：点它让首页开动态面板；只在嵌进首页时（?embed=1）画，
+     单独打开 /office 不画。未读数由首页 postMessage 过来（bx-unread），红点画在按钮右上角。
+   昼夜开关 0.7 删了：配色一律跟电脑时间走，画布上不再有开关和档位菜单。 */
+const DOCK_BTN=[{k:"feed",panel:"tl",x:8,y:12,w:38,h:16,zh:"动态",en:"Activity"}];
+let BTN_HOVER=null,BTN_PRESS=null;    /* 这一帧鼠标在哪个按钮上 */
+let UNREAD={feed:0};                         /* 首页报过来的未读数（bx-unread） */
 function dockBtnHit(p){if(!EMBED)return null;return DOCK_BTN.find(b=>p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h)||null}
-function switchArt(){const m=themeMode();return SW_PRESS?SWITCH_ART.press:SW_HOVER?SWITCH_ART.hover:(SWITCH_ART[m]||SWITCH_ART.auto)}
 function btnArt(b){const A=BTN_ART[b.k],night=THEME.phase==="night";
   return BTN_PRESS===b?A.press:BTN_HOVER===b?A.hover:night?A.night:A.idle}
-function drawThemeSwitch(){drawArtW(switchArt(),SWITCH.x,SWITCH.y,NPAL)}
 function drawDockBtns(){if(!EMBED)return;for(const b of DOCK_BTN){drawArtW(btnArt(b),b.x,b.y,NPAL);
   const n=UNREAD[b.k]||0;if(n>0)drawArtW(DOT_ART,b.x+b.w-8,b.y+1,NPAL)}}   /* 未读红点底叠在按钮右上角 */
-function modeIconCanvas(m){const c=document.createElement("canvas");c.width=c.height=7;
-  const x=c.getContext("2d"),rows=MODE_ART[m]||[];
-  for(let j=0;j<rows.length;j++)for(let i=0;i<rows[j].length;i++){const col=NPAL[rows[j][i]];if(col){x.fillStyle=col;x.fillRect(i,j,1,1)}}
-  return c}
-function closeThemePop(){const p=$("#theme-pop");if(p)p.hidden=true}
-function renderThemePop(){const p=$("#theme-pop");if(!p)return;p.innerHTML="";
-  for(const m of MODE_ORDER){const b=document.createElement("button");b.type="button";b.dataset.m=m;
-    b.appendChild(modeIconCanvas(m));const sp=document.createElement("span");sp.textContent=modeName(m);b.appendChild(sp);
-    if(m===themeMode())b.classList.add("on");       /* 当前档反白 */
-    b.onclick=()=>{closeThemePop();setThemeMode(m)};
-    p.appendChild(b)}}
-function placeThemePop(){const p=$("#theme-pop");if(!p||p.hidden)return;   /* 菜单横着一行，开在开关左边（开关贴着右边墙） */
-  const r=switchRect(),c=cv.getBoundingClientRect(),s=$("#stage").getBoundingClientRect(),k=c.width/WW,w=p.offsetWidth;
-  const left=Math.max(4,Math.min((c.left-s.left)+r.x*k-w,s.width-w-4));   /* 右缘贴开关左缘，又不出画布两边 */
-  p.style.left=left+"px";
-  p.style.top=((c.top-s.top)+r.y*k)+"px"}
-function switchClick(p){if(!switchHit(p))return false;   /* 点开关：开 / 关五档菜单 */
-  const el=$("#theme-pop");if(!el)return false;
-  el.hidden=!el.hidden;
-  if(!el.hidden){renderThemePop();placeThemePop()}
-  return true}
 function dockBtnClick(p){const b=dockBtnHit(p);if(!b)return false;   /* 点按钮：让首页开同名面板 */
   try{if(parent&&parent!==window){const r=cv.getBoundingClientRect();   /* 按钮在 iframe 里的位置（首页拿它摆浮窗） */
     const last=DOCK_BTN[DOCK_BTN.length-1];   /* 浮窗开在整排按钮右边：两个按钮并排，从左边那个开的话会盖住右边那个 */
@@ -2583,8 +2525,6 @@ function dockBtnClick(p){const b=dockBtnHit(p);if(!b)return false;   /* 点按�
   return true}
 addEventListener("keydown",e=>{if(e.key!=="Escape")return;   /* 焦点在画布里时按 Esc，首页的面板也要关 */
   try{if(parent&&parent!==window)parent.postMessage({type:"bx-close-panel"},"*")}catch(e){}})
-$("#theme-pop").addEventListener("click",e=>e.stopPropagation());
-document.addEventListener("click",e=>{const p=$("#theme-pop");if(p&&!p.hidden&&!p.contains(e.target))p.hidden=true});
 
 /* ===================== 
    核心给的数据（/api/office 的 scenes.invites，最多 3 条）冒一个可点的像素邀请气泡（
@@ -2743,6 +2683,8 @@ function drawPartyHi(t){ /* 高清层：复盘的猫挠不了头，头上冒小�
     drawSweat(ch,t);
     if(((t*.5+(hash(id)%10))%6)<2.6)drawPixBubble(ch,hash(id)%2?"meh":"huh",1,0)}}
 
+/* 窗口从隐藏变可见时马上拉一次 feed：藏着的这几秒里猫的状态不能停在旧的 */
+async function refreshLive(){if(LIVE_BASE==null)return;try{syncData(await loadLive(LIVE_BASE))}catch(e){}}
 /* ===================== 启动 ===================== */
 (async()=>{
  if(EMBED){
@@ -2763,7 +2705,7 @@ function drawPartyHi(t){ /* 高清层：复盘的猫挠不了头，头上冒小�
  if(live)LIVE_BASE=live==="1"?"":live;syncData(clone(BASE));
   if(live)loadThemeTimes(live==="1"?"":live);
   try{const m=localStorage.getItem("bx-office-mode");if(m==="list")document.querySelector('.seg button[data-v=list]').click()}catch(e){}
-  if(live)setInterval(async()=>{if(document.hidden)return;try{syncData(await loadLive(live==="1"?"":live))}catch(e){}},5000);
+  if(live)setInterval(async()=>{if(document.hidden)return;await refreshLive()},5000);
   last=performance.now();requestAnimationFrame(frame);
   animPost({type:"bx-anim-ready"});   /* 画布加载好、能接动画了，告诉首页（嵌在 iframe 里时） */
   window.__office={force(id,a){const ch=CH[id];const A=SKIN.idleActs.find(x=>x.a===a);const keep=SKIN.idleActs;SKIN.idleActs=[A];pickIdle(ch);
@@ -2815,10 +2757,6 @@ sleeping(id){const c=CH[id];return isSleeping(c,c.st)},meet(){return meetReady()
       scene:SCENE?SCENE.name:null}},
   
   /* 聚会街机（点它弹聚会菜单）；menu：菜单现在开没开 */
-    themeSwitch(){const el=document.getElementById("theme-pop");return{rect:{x:SWITCH.x,y:SWITCH.y,w:SWITCH.w,h:SWITCH.h},mode:themeMode(),hover:SW_HOVER,
-      menu:!!(el&&!el.hidden),names:MODE_ORDER.map(m=>modeName(m))}},
-  
-  /* 昼夜开关（点它弹五档菜单） */
     dock(){return{embed:EMBED,drawn:EMBED,buttons:DOCK_BTN.map(b=>({k:b.k,panel:b.panel,rect:{x:b.x,y:b.y,w:b.w,h:b.h},unread:UNREAD[b.k]||0,
       label:uiLang()==="en"?b.en:b.zh}))}},
   

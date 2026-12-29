@@ -14,6 +14,7 @@ Exit contract (same as the old wake-*.ps1): 0 ok, 10 busy, 11 quota, 12 unreacha
 from __future__ import annotations
 
 import datetime as _dt
+import json
 import os
 import pathlib
 import re
@@ -93,11 +94,13 @@ def _git_bash_dir() -> str | None:
 class _Live:
     """Per-run process state kept by the runner (not persisted)."""
 
-    def __init__(self, proc: subprocess.Popen, log_path: pathlib.Path, pid: int | None = None, lang: str | None = None):
+    def __init__(self, proc: subprocess.Popen, log_path: pathlib.Path, pid: int | None = None, lang: str | None = None,
+                 cwd: str | None = None):
         self.proc = proc
         self.pid = pid if pid is not None else (getattr(proc, "pid", None) if proc is not None else None)
         self.parser = pi_events.PiEventParser(lang)
         self.log_path = log_path
+        self.cwd = cwd
         self.stderr: list[str] = []
         self.last_event_at: str | None = None
         self.first_event_at: str | None = None
@@ -122,7 +125,7 @@ class _Live:
                         ts = _now()
                         self.last_event_at = ts
                         self.first_event_at = self.first_event_at or ts
-                        self.progress = stall.feed(self.progress, ev, ts)
+                        self.progress = stall.feed(self.progress, ev, ts, self.cwd)
                 kept = self.slim.line(line)       # 解析和卡住判断用的是整行；只是写进文件的少了
                 if kept is not None:
                     self._log(kept)
@@ -162,10 +165,13 @@ class _Live:
 class PiOnceRunner(Runner):
     mode = "once"
 
-    def __init__(self, station_cfg: dict):
+    def __init__(self, station_cfg: dict, mem_key: str | None = None, probe: bool = False):
         super().__init__(station_cfg)
         self.pi = station_cfg.get("pi") or {}
         self.live: dict[str, _Live] = {}
+        self.mem_key = mem_key                  # 只在内存里的 key（测还没存的账号用，不落盘）
+        self.probe = probe                      # 临时工位：models.json 写进临时目录，用户 data/pi 一个字都不动
+        self.probe_dir = tmpdir.root() / ("probe-" + self.station)
 
     # ---- pre-flight (no tokens) ----
     def preflight(self) -> tuple[str, str]:
@@ -174,7 +180,7 @@ class PiOnceRunner(Runner):
         if errs:
             return "route", i18n.t("runner.pi_incomplete", self.lang, sid=self.station,
                                    errs=i18n.t("runner.list_sep", self.lang).join(errs))
-        if not pi_config.key_available(self.cfg):
+        if not (self.mem_key or pi_config.key_available(self.cfg)):
             return "auth", i18n.t("runner.no_key", self.lang, sid=self.station)
         if IS_WIN and not _git_bash_dir():
             # 猫的命令要在 Git Bash 里跑；找不到就把话说明白，别一张张卡不明不白地失败
@@ -191,19 +197,62 @@ class PiOnceRunner(Runner):
     def _ping(self, timeout_s: float) -> tuple[int | None, str]:
         """用同一个 Pi 真发一句最短的话（不带工具、不存会话）。返回（退出码，输出）；超时退出码是 None。
         思考开着发（最省的一档）：请求格式跟派卡时一样，有的模型不许关思考，关着测会冤枉它。"""
-        pi_config.write_pi_dir(config.stations())
+        env = pi_config.pi_env(self.cfg)
+        if self.probe:
+            # 临时工位：models.json 只写临时目录（用户 data/pi 不动），key 只进这次进程的环境变量
+            shutil.rmtree(self.probe_dir, ignore_errors=True)
+            pi_config.write_pi_dir([self.cfg], pi_dir=self.probe_dir)
+            env["PI_CODING_AGENT_DIR"] = str(self.probe_dir)
+        else:
+            pi_config.write_pi_dir(config.stations())
+        if self.mem_key:
+            env[pi_config.key_env_name(self.station)] = self.mem_key
         rt = pi_config.runtime()
+        if not rt.get("node") or not rt.get("cli"):
+            raise FileNotFoundError(i18n.t("pi.not_found", self.lang))
         argv = [rt["node"], rt["cli"], "--print", "--no-tools", "--no-session",
                 "--no-skills", "--no-prompt-templates",                     # 这句也不碰用户本机 skills / 提示模板
                 "--thinking", "low",
                 "--provider", pi_config.provider_name(self.station), "--model", str(self.pi.get("model", "")),
                 i18n.t("runner.ping_prompt", self.lang)]
         try:
-            r = subprocess.run(argv, env=pi_config.pi_env(self.cfg), capture_output=True, text=True, encoding="utf-8",
+            r = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8",
                                errors="replace", timeout=timeout_s, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except subprocess.TimeoutExpired:
             return None, i18n.t("runner.live_timeout", self.lang, sid=self.station, n=int(timeout_s))
         return r.returncode, ((r.stdout or "") + "\n" + (r.stderr or "")).strip()
+
+    def live_probe(self, timeout_s: float = 60.0) -> tuple[str, str]:
+        """探一把 key 通不通（测账号用）：只发一句话，不管本机的 git bash 那些。
+        回 (state, text)：state 是 ok/limited/auth/quota/busy/unreachable/route/unknown 那一套（跟 live_check 一样）。"""
+        errs = pi_config.validate_pi_block(self.pi, self.lang)
+        if errs:
+            return "route", i18n.t("runner.pi_incomplete", self.lang, sid=self.station,
+                                   errs=i18n.t("runner.list_sep", self.lang).join(errs))
+        if not (self.mem_key or pi_config.key_available(self.cfg)):
+            return "auth", i18n.t("runner.no_key", self.lang, sid=self.station)
+        host = pi_config.host_of(self.pi)
+        if host and not classify.tcp_reachable(host):
+            return "unreachable", i18n.t("runner.host_unreachable", self.lang, host=host)
+        try:
+            code, out = self._ping(timeout_s)
+        except FileNotFoundError as e:
+            return "route", str(e)
+        finally:
+            shutil.rmtree(self.probe_dir, ignore_errors=True)   # 临时目录不留东西
+        return self._judge(code, out)
+
+    def _judge(self, code: int | None, out: str) -> tuple[str, str]:
+        """服务商回话 → 状态和给用户看的那句话（auth / quota / busy / unreachable / unknown）。"""
+        if code == 0 and out:
+            return "ok", "ok"
+        if code is None:
+            return "unreachable", out
+        masked = classify.mask(out)[-300:] or i18n.t("runner.live_unknown", self.lang, code=code)
+        st = classify.classify(out)
+        if st != "auth" and (st == "busy" or re.search(r"\b429\b", out)):
+            return "limited", masked
+        return (st if st != "ok" else "unknown"), masked
 
     def live_check(self, timeout_s: float = 60.0) -> tuple[str, str]:
         """「测试连接」：preflight 只看配置、有没有 key、端口通不通，填错的 key 也显示「连上了」，
@@ -220,15 +269,10 @@ class PiOnceRunner(Runner):
             if healed:
                 self.reconfigure(config.station(self.station) or self.cfg)
                 code, out = self._ping(timeout_s)
-        if code == 0 and out:
-            return "ok", (i18n.t("runner.healed", self.lang, what=i18n.t(healed, self.lang)) if healed else "ok")
-        if code is None:
-            return "unreachable", out
-        masked = classify.mask(out)[-300:] or i18n.t("runner.live_unknown", self.lang, code=code)
-        st = classify.classify(out)
-        if st != "auth" and (st == "busy" or re.search(r"\b429\b", out)):
-            return "limited", masked
-        return (st if st != "ok" else "unknown"), masked
+        state, reason = self._judge(code, out)
+        if state == "ok" and healed:
+            reason = i18n.t("runner.healed", self.lang, what=i18n.t(healed, self.lang))
+        return state, reason
     def start(self, task_id, run_id, card, prompt, log_path) -> RunHandle:
         state, reason = self.preflight()
         if state != "ok":
@@ -243,13 +287,21 @@ class PiOnceRunner(Runner):
                                      search_tools=bool(card.get("search_tools")))
         env = pi_config.pi_env(self.cfg)
         tmp_dir = tmpdir.card_tmp(task_id)          # 临时文件放程序目录 tmp\ 里这张卡专用的子目录
+        card_dir = tasks.card_dir(task_id)
         env.update(BOXBOX_TASK_ID=task_id, BOXBOX_RUN_ID=run_id, BOXBOX_STATION=self.station,
                    BOXBOX_CORE="http://127.0.0.1:%s" % config.settings().get("core_port", 8878),
-                   BOXBOX_REPORT_PATH=str((tasks.card_dir(task_id) / "report.md")),   # 和 dispatcher._member_prompt 同一个路径
+                   BOXBOX_REPORT_PATH=str((card_dir / "report.md")),   # 和 dispatcher._member_prompt 同一个路径
                    BOXBOX_ROUND=str(card.get("round") or 1),                    # 卡上的轮次，拿不到写 1
                    TMP=str(tmp_dir), TEMP=str(tmp_dir), TMPDIR=str(tmp_dir),     # 临时文件别进系统临时目录
                    BOXBOX_TMP_DIR=str(tmp_dir))
+        # 命令护栏：只在工作目录、这张卡的临时目录和卡目录里搜；卡上没写 allow 就不许 push / 开 PR
+        env["BOXBOX_GUARD"] = json.dumps(pi_config.guard_rules(
+            cwd, [str(cwd), str(tmp_dir), str(card_dir)],
+            [str(a) for a in (card.get("allow") or [])], self.lang), ensure_ascii=False)
+        env["BOXBOX_GUARD_LOG"] = str(tasks.guard_log_path(task_id, run_id))
+        env["BOXBOX_GUARD_STOPPED"] = str(tasks.stopped_path(task_id, run_id))
         env.update(QUIET_ENV)                                 # 放在后面：盖住用户环境里的编辑器 / 分页器 / 密码提示
+        env.update(pi_config.git_identity_env(self.cfg))     # 提交署名：用户没配 git 身份也能提交，不必去改用户仓库的配置
         gb = _git_bash_dir()
         if gb:
             env["PATH"] = gb + os.pathsep + env.get("PATH", "")
@@ -261,7 +313,7 @@ class PiOnceRunner(Runner):
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 cwd=cwd, env=env, creationflags=flags, **procjob.popen_kwargs())
         procjob.assign(proc)                  # 核心退出 / 崩溃时这个进程跟着结束
-        live = _Live(proc, log_path, lang=self.lang)
+        live = _Live(proc, log_path, lang=self.lang, cwd=cwd)
         live.job = procjob.run_job(proc)      # 这一轮收尾时，它起过的进程一起收掉
         live.start_pumps()
         self.live[run_id] = live

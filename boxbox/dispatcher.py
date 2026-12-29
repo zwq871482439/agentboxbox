@@ -269,8 +269,9 @@ class Dispatcher(AssignMixin, BoardMixin, FinishMixin, InterruptMixin, RestMixin
                              task_id=task_id, state=t["state"])
         if moved_from and st.get("role") != "member":
             return self._ack("not_member", i18n.t("ack.not_member", lg, sid=target))
-        if moved_from and not st.get("enabled", True):
-            return self._ack("station_disabled", i18n.t("ack.station_disabled", lg, sid=target), exit=14)
+        if moved_from and (not st.get("enabled", True) or st.get("off_after")):
+            return self._ack("station_disabled", i18n.t("ack.station_disabled", lg, sid=target,
+                                                        list=config.on_duty_text(lg)), exit=14)
         runner = self.runner_for(st)
         if runner is None:
             return self._ack("no_runner", i18n.t("ack.no_runner2", lg, sid=target), state=t["state"])

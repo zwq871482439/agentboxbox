@@ -167,6 +167,12 @@ footer{max-width:1400px;margin:8px auto 0;padding:0 18px;color:var(--dim);font-s
 .tk-tools select{background:#fff;color:var(--ink);padding:3px 6px;font:inherit;font-size:12.5px}
 .tk-tools input[type=date]{background:#fff;color:var(--ink);border:2px solid var(--line);padding:2px 6px;font:inherit;font-size:12.5px;color-scheme:light}
 .tk-tools .dash{color:var(--dim);font-size:12px}
+/* 「⋯」里放很少用的东西（导出 CSV） */
+.tk-more{position:relative}
+.tk-more>summary{list-style:none;cursor:pointer;border:2px solid var(--line);background:#fff;padding:0 8px;font-size:13px;line-height:20px}
+.tk-more>summary::-webkit-details-marker{display:none}
+.tk-more[open]>summary{background:var(--code)}
+.tk-more .btn{margin-top:6px;white-space:nowrap}
 .pager{flex:none;display:flex;gap:12px;align-items:center;justify-content:flex-end;padding:8px 2px 0;font-size:12.5px;color:var(--dim)}
 .pager .btn[disabled]{opacity:.35;cursor:default}
 /* 窄屏：两栏上下排。任务卡区改为自己最多占 7 成屏幕高，多了在区内滚。

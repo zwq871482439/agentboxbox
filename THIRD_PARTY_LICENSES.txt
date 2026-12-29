@@ -1,4 +1,4 @@
-agentboxbox 0.6.0 第三方许可全文 / Third-party license texts
+agentboxbox 0.7.0 第三方许可全文 / Third-party license texts
 由 packaging/licenses.py 生成，不要手改。agentboxbox 自己的代码是 MIT 许可，见 LICENSE。
 说明和合规要点见 THIRD_PARTY_NOTICES.md。
 

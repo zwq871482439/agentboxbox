@@ -5,7 +5,7 @@ import pathlib
 import re
 import subprocess
 
-from .. import config, connectors, i18n, pi_config, providers, quota, stall, tasks
+from .. import config, connectors, i18n, pi_config, projects, providers, quota, stall, tasks
 from ..store import now_iso, today_key
 from .http_const import COPY_TAIL_RE, DISPATCH_EVENT_KINDS, STATION_ROLES, STATION_RUNNERS
 from .http_core import normalize_role
@@ -66,6 +66,20 @@ def _summon(station: dict, core_url: str, lang: str = "zh") -> dict:
         out["client_label"] = hint.get("label") or client
         out["install_link"] = connectors.setup_link(client, sid, core_url)
         out["install_cmd"] = connectors.setup_cmd(client, sid, core_url)
+        out["old_url"] = connectors.old_url(client, sid, core_url, config.project_dir())   # 0.6 装的网址接法：提示换一下
+        proj = projects.get(str(station.get("project") or "")) if role == "leader" else None
+        primary = config.leader_id()
+        secondary = bool(role == "leader" and primary and sid != primary)
+        if secondary and not proj:
+            # 第二个起的编程助手还没绑项目：不给全局的一键装（那会把所有对话都连成它）
+            out["install_link"] = ""
+            out["install_cmd"] = ""
+            out["need_project"] = True
+        elif secondary and proj:
+            # 第二个起的编程助手装在它的项目里：装全局会把所有对话都连成它（第一个照旧装全局，当没装项目的默认）
+            got = connectors.project_setup(client, sid, core_url, proj["root"], lang)
+            out.update(install_link="", install_cmd=got.get("cmd", ""), install_path=got.get("path", ""),
+                       install_snippet=got.get("snippet", ""), install_note=got.get("note", ""), project_root=proj["root"])
     return out
 def _station_errors(st: dict) -> list[str]:
     lg = i18n.lang()

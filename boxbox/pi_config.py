@@ -12,6 +12,7 @@ import pathlib
 import re
 import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -276,6 +277,31 @@ def pi_env(station: dict, base_env: dict | None = None) -> dict:
     return env
 
 
+#: 用户没配全局邮箱时，帮手提交用的兜底邮箱
+HELPER_EMAIL = "helper@agentboxbox.local"
+
+
+def _global_user_email() -> str:
+    """用户自己的全局 git 邮箱；拿不到（没配 / 没装 git / 超时）就是空串。只读，不写任何配置。"""
+    try:
+        p = subprocess.run(["git", "config", "--global", "--get", "user.email"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=10, shell=False,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return (p.stdout or "").strip() if p.returncode == 0 else ""
+
+
+def git_identity_env(station: dict) -> dict:
+    """帮手提交代码的 git 署名环境变量。用户电脑没有全局 git 身份也能提交，
+    帮手就不用去改用户仓库的 git 配置（那会盖到用户自己的提交上）。"""
+    st = station or {}
+    name = "%s (猫猫盒子)" % (str(st.get("label") or "").strip() or str(st.get("id") or "").strip())
+    email = _global_user_email() or HELPER_EMAIL
+    return {"GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email,
+            "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": email}
+
+
 def _find_cli_js() -> str | None:
     """cli.js 位置：Windows 看 %APPDATA%\\npm\\...；否则从 PATH 上的 pi 推导。"""
     appdata = os.environ.get("APPDATA")
@@ -329,6 +355,23 @@ def runtime() -> dict:
     return {"node": node, "cli": cli, "source": "system" if node and cli else None, "pi_version": pi_ver, "node_version": None}
 
 
+def guard_extension_path() -> pathlib.Path:
+    """命令护栏扩展（pi-guard.js）的路径：命令真跑之前先看一眼，危险的直接拦下。"""
+    return pathlib.Path(__file__).parent / "pi-guard.js"
+
+
+def guard_rules(cwd: str, roots: list[str], allow: list[str], lang: str) -> dict:
+    """给护栏扩展的规则：哪些目录能搜、卡上允许什么、拦下时用帮手听得懂的话说。"""
+    texts = {}
+    for kind in ("search", "powershell", "push", "pr", "gitconfig", "stopped"):
+        texts[kind] = i18n.t("guard." + kind, lang)
+        fix = i18n.t("guard." + kind + ".fix", lang)
+        if fix and fix != "guard." + kind + ".fix":   # 没有 fix 词条时别把键名塞给帮手
+            texts[kind + ".fix"] = fix
+    return {"cwd": str(cwd or ""), "roots": [str(r) for r in roots or []],
+            "home": str(pathlib.Path.home()), "allow": [str(a) for a in allow or []], "texts": texts}
+
+
 def pi_cli_argv(station: dict, prompt: str, session_dir: pathlib.Path, continue_session: bool = False,
                  search_tools: bool = False) -> list[str]:
     """[node, cli.js, --mode json, --provider <名>, --model <id>, --session-dir <dir>, prompt]。没装 Pi 抛 FileNotFoundError。
@@ -337,6 +380,7 @@ def pi_cli_argv(station: dict, prompt: str, session_dir: pathlib.Path, continue_
     continue_session=True：命令行加 --continue —— 接着这个 session 目录里上次那段对话往下做
     （Pi 的 --continue = 接着这个目录里最近的一次会话）。
     search_tools=True：命令行加 --tools +grep,+ls —— 在默认工具（read/bash/edit/write）上多给搜内容和列目录两个工具。
+    总是带 --extension pi-guard.js：盒子给帮手挂的命令护栏，危险的命令在真跑之前就拦下。
     值必须是「+名字」的追加写法：写成 grep,ls 会把默认那几个换掉（Pi 的 cli.md「Tools」）。"""
     rt = runtime()
     node, cli = rt["node"], rt["cli"]
@@ -344,6 +388,7 @@ def pi_cli_argv(station: dict, prompt: str, session_dir: pathlib.Path, continue_
         raise FileNotFoundError(i18n.t("pi.not_found"))
     pi = (station or {}).get("pi") or {}
     argv = [node, cli, "--mode", "json", "--no-skills", "--no-prompt-templates",
+            "--extension", str(guard_extension_path()),
             "--provider", provider_name(str(station.get("id", ""))),
             "--model", str(pi.get("model", "")),
             "--session-dir", str(session_dir)]

@@ -28,7 +28,7 @@ def load_checks(path: pathlib.Path | None = None) -> dict:
     return doc if isinstance(doc, dict) else {}
 
 
-def _check_exists(gate, cwd, task_id, base_commit, checks, lang=None):
+def _check_exists(gate, cwd, task_id, base_commit, checks, lang=None, files=None):
     pattern = str(gate.get("path") or "")
     detail = "path=%s" % pattern
     if not pattern:
@@ -41,7 +41,7 @@ def _check_exists(gate, cwd, task_id, base_commit, checks, lang=None):
     return GateResult("exists", False, i18n.t("gate.exists.empty", lang), detail)
 
 
-def _check_headings(gate, cwd, task_id, base_commit, checks, lang=None):
+def _check_headings(gate, cwd, task_id, base_commit, checks, lang=None, files=None):
     path = str(gate.get("path") or "")
     must = [str(m) for m in (gate.get("must") or [])]
     detail = "path=%s" % path
@@ -69,7 +69,7 @@ def _check_headings(gate, cwd, task_id, base_commit, checks, lang=None):
     return GateResult("headings", True, "", detail)
 
 
-def _check_command(gate, cwd, task_id, base_commit, checks, lang=None):
+def _check_command(gate, cwd, task_id, base_commit, checks, lang=None, files=None):
     name = str(gate.get("name") or "")
     detail = "name=%s" % name
     spec = (checks or {}).get(name)
@@ -102,7 +102,84 @@ def _git(cwd, *args):
     return p.returncode, p.stdout.decode("utf-8", "replace")
 
 
-def _check_commits(gate, cwd, task_id, base_commit, checks, lang=None):
+def _dirty_paths(out: str) -> list[str]:
+    """git status --porcelain 的输出 → 没提交的文件（相对仓库根）。"""
+    paths: list[str] = []
+    for line in (out or "").splitlines():
+        if len(line) < 4:
+            continue
+        p = line[3:].strip()
+        if " -> " in p:                       # 重命名：老路径 -> 新路径，看新的那个
+            p = p.split(" -> ")[-1].strip()
+        p = p.strip('"').replace("\\", "/")
+        if p:
+            paths.append(p)
+    return paths
+
+
+def _cwd_prefix(cwd: str) -> str:
+    """cwd 在仓库里的位置（相对仓库根，sub/ 这种）；不在仓库里就空。"""
+    try:
+        rc, out = _git(cwd, "rev-parse", "--show-prefix")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if rc != 0:
+        return ""
+    p = out.strip().replace("\\", "/")
+    return p if p.endswith("/") else (p + "/" if p else "")
+
+
+def _card_scope(files, cwd: str) -> list[tuple[str, bool]]:
+    """卡上 files 展开成 (仓库里的路径, 是不是目录)。目录就是它下面那一整块。"""
+    prefix = _cwd_prefix(cwd)
+    out: list[tuple[str, bool]] = []
+    for f in files or []:
+        s = str(f or "").strip().replace("\\", "/")
+        while s.startswith("./"):
+            s = s[2:]
+        if not s:
+            continue
+        is_dir = s.endswith("/")
+        s = s.rstrip("/")
+        if not is_dir and os.path.isdir(os.path.join(str(cwd or ""), s.replace("/", os.sep))):
+            is_dir = True
+        out.append((prefix + s if prefix else s, is_dir))
+    return out
+
+
+def _in_scope(path: str, scope: list[tuple[str, bool]]) -> bool:
+    """这个没提交的东西是不是这张卡自己 files 里的。
+    没提交的新目录 git 只报一条 “?? dir/”，所以目录也要能盖住它里面的文件。"""
+    dp = path.rstrip("/")
+    pdir = path.endswith("/")
+    for s, is_dir in scope:
+        if dp == s:
+            return True
+        if pdir and s.startswith(dp + "/"):
+            return True
+        if is_dir and dp.startswith(s + "/"):
+            return True
+    return False
+
+
+def _file_list(paths: list[str], lang) -> str:
+    """最多列 10 个，多了写「等 N 个」。"""
+    text = i18n.t("gate.list_sep", lang).join(paths[:10])
+    if len(paths) > 10:
+        text += i18n.t("gate.list_sep", lang) + i18n.t("gate.commits.more", lang, n=len(paths) - 10)
+    return text
+
+
+def _dirty_reason(own: list[str], other: list[str], lang) -> str:
+    parts = []
+    if own:
+        parts.append(i18n.t("gate.commits.dirty_own", lang, files=_file_list(own, lang)))
+    if other:
+        parts.append(i18n.t("gate.commits.dirty_other", lang, files=_file_list(other, lang)))
+    return i18n.t("gate.commits.dirty", lang, list=i18n.t("gate.list_sep", lang).join(parts))
+
+
+def _check_commits(gate, cwd, task_id, base_commit, checks, lang=None, files=None):
     min_count = int(gate.get("min") or 1)
     detail = "min=%s" % min_count
     try:
@@ -114,8 +191,14 @@ def _check_commits(gate, cwd, task_id, base_commit, checks, lang=None):
     rc, out = _git(cwd, "status", "--porcelain")
     if rc != 0:
         return GateResult("commits", False, i18n.t("gate.commits.status_failed", lang), detail)
-    if out.strip():
-        return GateResult("commits", False, i18n.t("gate.commits.dirty", lang), detail)
+    dirty = _dirty_paths(out)
+    if dirty:
+        # 卡上写了 files：只看它自己那几个文件干不干净，别人的改动不算它不干净
+        scope = _card_scope(files, cwd)
+        own = [p for p in dirty if _in_scope(p, scope)] if scope else list(dirty)
+        if own or not scope:
+            other = [p for p in dirty if p not in own]
+            return GateResult("commits", False, _dirty_reason(own, other, lang), detail)
     if base_commit:
         rc, out = _git(cwd, "rev-list", "--count", "%s..HEAD" % base_commit)
         if rc != 0:
@@ -129,7 +212,7 @@ def _check_commits(gate, cwd, task_id, base_commit, checks, lang=None):
     return GateResult("commits", True, "", detail)
 
 
-def _check_json(gate, cwd, task_id, base_commit, checks, lang=None):
+def _check_json(gate, cwd, task_id, base_commit, checks, lang=None, files=None):
     path = str(gate.get("path") or "")
     keys = [str(k) for k in (gate.get("keys") or [])]
     detail = "path=%s" % path
@@ -149,7 +232,7 @@ def _check_json(gate, cwd, task_id, base_commit, checks, lang=None):
     return GateResult("json", True, "", detail)
 
 
-def _check_size(gate, cwd, task_id, base_commit, checks, lang=None):
+def _check_size(gate, cwd, task_id, base_commit, checks, lang=None, files=None):
     path = str(gate.get("path") or "")
     min_chars = int(gate.get("min_chars") or 0)
     detail = "path=%s min_chars=%d" % (path, min_chars)
@@ -174,7 +257,8 @@ _CHECKERS = {
 
 
 def run_gate(gate: dict, cwd: str, task_id: str, base_commit: str | None = None,
-             checks: dict | None = None, lang: str | None = None) -> GateResult:
+             checks: dict | None = None, lang: str | None = None,
+             files: list | None = None) -> GateResult:
     """跑一条质检；任何异常都变成 ok=False，绝不把核心打崩。"""
     check = str((gate or {}).get("check") or "")
     lg = lang or i18n.lang()
@@ -183,7 +267,7 @@ def run_gate(gate: dict, cwd: str, task_id: str, base_commit: str | None = None,
         return GateResult(check or "?", False, i18n.t("gate.unknown_checker", lg, check=check))
     try:
         return fn(gate, str(cwd), str(task_id), base_commit,
-                  checks if checks is not None else load_checks(), lg)
+                  checks if checks is not None else load_checks(), lg, files)
     except Exception as e:
         return GateResult(check, False, i18n.t("gate.exception", lg, err=e))
 
@@ -226,7 +310,8 @@ def run_gates(card: dict, cwd: str, base_commit: str | None = None,
     gates = ((card.get("acceptance") or {}).get("gates")) or []
     if checks is None:
         checks = load_checks()
-    return [run_gate(g, cwd, str(card.get("id") or ""), base_commit, checks, lang) for g in gates]
+    files = card.get("files")
+    return [run_gate(g, cwd, str(card.get("id") or ""), base_commit, checks, lang, files) for g in gates]
 
 
 def render_review_md(results: list, lang: str | None = None) -> str:

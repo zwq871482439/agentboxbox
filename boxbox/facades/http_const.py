@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import re
 
-TOOLS = ("get_briefing", "get_board", "get_todo", "get_task", "assign", "review", "resolve", "report", "post", "read_inbox", "wait_for_update")
+TOOLS = ("get_briefing", "get_board", "get_todo", "get_task", "assign", "review", "resolve", "stop_command", "report",
+         "post", "project", "read_inbox", "wait_for_update")
 
 
 STATION_ROLES = ("leader", "member")
@@ -39,7 +40,7 @@ COPY_DECOR = ("cost", "note")      # 配饰：单价和备注不跟着复制
 COPY_SKIP = ("id", "slot", "cwd", "cwd_from", "label")   # 目录不直接抄，复制时另给新猫建（git worktree 或默认目录）；显示名不重名
 
 
-LEADER_EVENT_KINDS = ("reviewing", "failed", "interrupted", "review", "report", "post", "rest_out", "rest_back", "interrupted_handoff")
+LEADER_EVENT_KINDS = ("reviewing", "failed", "interrupted", "review", "report", "post", "note_dropped", "rest_out", "rest_back", "interrupted_handoff")
 
 
 LEADER_EVENT_MAX = 5          # 一次最多给首领 5 条

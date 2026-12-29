@@ -1,7 +1,7 @@
 """撤掉在跑的卡，和单条命令跑太久时停掉整次运行。"""
 from __future__ import annotations
 
-from . import i18n, procjob, tmpdir
+from . import i18n, procjob, tasks, tmpdir, worktrees
 from .dispatcher_util import _who
 from .runners import RunResult
 from .store import now_iso
@@ -18,6 +18,20 @@ def _drop_live(runner, run_id: str) -> None:
     live = getattr(runner, "live", None)
     if isinstance(live, dict):
         live.pop(run_id, None)
+
+
+def _remember_stopped(task_id: str, run_id: str, cmd: str) -> None:
+    """记下这条命令被叫停了：这一轮里再跑同一条，护栏直接拦下（别再卡一次）。"""
+    cmd = (cmd or "").strip()
+    if not cmd:
+        return
+    path = tasks.stopped_path(task_id, run_id)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(cmd + "\n")
+    except OSError:
+        pass
 
 
 class StallMixin:
@@ -67,12 +81,56 @@ class StallMixin:
                 self.run_owners.pop(run["run_id"], None)
             self.store.station_touch(t["assignee"], state="idle", task_id=None, since=now_iso())
         self.store.update_task(task_id, state="cancelled", cancel_note=str(note or ""))
+        self._duty_off_after(t["assignee"])   # 说好「做完再下」的：撤掉了就下岗
         shown = note or i18n.t("ev.cancelled.note", lg)
         self.store.event("cancelled", i18n.t("ev.cancelled", lg, by=_who(by, lg), tid=task_id, note=shown), by, task_id)
         tmpdir.remove_card(task_id)          # 撤掉了：临时目录马上清；失败和中断的留着查
+        worktrees.release(self.store, task_id, t.get("card") or {}, t.get("assignee") or "")
         if not any(x["assignee"] == t["assignee"] for x in self.store.list_tasks(state="queued")):
             self.clear_resting(t["assignee"])
         return self._ack("ok", kill_msg or i18n.t("ack.cancelled", lg), state="cancelled")
+
+    def stop_command(self, task_id: str, by: str) -> dict:
+        """只停这一轮正在跑的那条命令：帮手本身不动，Pi 看到命令失败会接着干。
+
+        只有派出这张卡的编程助手能调。帮手底下的子进程结束，帮手（run 的 pid）留着。
+        """
+        lg = self.lang_of(by) if by else self.lang()
+        if not tasks.TASK_ID_RE.match(task_id or ""):
+            return self._ack("bad_task_id", i18n.t("ack.bad_task_id", lg))
+        t = self.store.get_task(task_id)
+        if t is None:
+            return self._ack("bad_task_id", i18n.t("ack.no_task", lg, tid=task_id))
+        if by != t["dispatcher"]:
+            return self._ack("forbidden", i18n.t("ack.stop_cmd.forbidden", lg, who=t["dispatcher"]))
+        if t["state"] not in ("dispatched", "running"):
+            return self._ack("not_running", i18n.t("ack.stop_cmd.not_running", lg, state=t["state"]))
+        run = self._open_command_run(task_id)
+        if run is None:
+            return self._ack("no_command", i18n.t("ack.stop_cmd.no_command", lg))
+        cmd = str(run.get("last_tool_cmd") or "").strip() or i18n.t("stall.cmd_unknown", lg)
+        alive = [row for row in procjob.children(run.get("pid")) if procjob.pid_alive(row.get("pid"))]
+        if not alive:
+            return self._ack("no_process", i18n.t("ack.stop_cmd.no_proc", lg))
+        killed = 0
+        for row in alive:
+            if procjob.kill_pid(row.get("pid")):
+                killed += 1
+        if killed:
+            _remember_stopped(task_id, run["run_id"], str(run.get("last_tool_cmd") or ""))
+        self.store.update_run(run["run_id"], stall_kind="", stall_since="")
+        self.store.event("cmd_stopped", i18n.t("ev.cmd_stopped", self.lang(), who=_who(by, self.lang()),
+                                                sid=t["assignee"], cmd=cmd), by, task_id)
+        return self._ack("ok", i18n.t("ack.stop_cmd.ok", lg, cmd=cmd, n=killed))
+
+    def _open_command_run(self, task_id: str) -> dict | None:
+        """这一轮开着命令的那次运行（没有就 None）。"""
+        for run in reversed(self.store.runs_for_task(task_id)):
+            if run.get("ended"):
+                continue
+            if str(run.get("tool_open") or "").strip().lower() in ("1", "true"):
+                return run
+        return None
 
     def fail_overtime(self, run: dict, why: str) -> None:
         """单条命令到了硬上限：停整次运行，卡记失败，原因用传进来的那句。对话目录留着，首领还能重派接着做。"""

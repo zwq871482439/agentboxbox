@@ -77,15 +77,22 @@ class Core:
         elif tool == "resolve":
             out = d.resolve(str(args.get("task_id") or ""), str(args.get("action") or ""),
                             str(args.get("note") or ""), station, str(args.get("station") or ""))
+        elif tool == "stop_command":
+            if role != "leader":
+                return {"ok": False, "code": "forbidden", "text": i18n.t("tool.leader_only", lg, tool="stop_command")}
+            out = d.stop_command(str(args.get("task_id") or ""), station)
         elif tool == "report":
             out = d.report(str(args.get("task_id") or ""), str(args.get("status") or ""), str(args.get("summary") or ""), station)
         elif tool == "post":
             to = str(args.get("to") or "")
             if not to or not config.station(to):
                 return {"ok": False, "code": "station_unknown", "text": i18n.t("tool.no_receiver", lg)}
-            d.store.post_message(station, to, str(args.get("text") or ""))
-            d.store.event("post", i18n.t("ev.post", lg, by=station, to=to), station, data={"to": to})
-            out = {"ok": True, "text": d.note_receipt(to, lg)}
+            out = d.post_note(station, to, str(args.get("text") or ""), str(args.get("task_id") or ""))
+        elif tool == "project":
+            if role != "leader":
+                return {"ok": False, "code": "forbidden", "text": i18n.t("tool.leader_only", lg, tool="project")}
+            from .. import project_tool
+            out = project_tool.call(d, station, args)
         elif tool == "wait_for_update":
             if role != "leader":
                 return {"ok": False, "code": "forbidden", "text": i18n.t("tool.leader_only", lg, tool="wait_for_update")}

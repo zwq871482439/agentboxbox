@@ -6,7 +6,7 @@
 
 It's for someone who already uses a coding assistant (Cursor, Claude Code or Codex). Everything runs on your own machine with no account and no server; nothing leaves it except the requests a helper sends to the model provider you picked for it (see [PRIVACY.en.md](PRIVACY.en.md)). agentboxbox never changes the settings of your AI software.
 
-Current state: 0.6.0 is the current release. The exe is Windows-only; the pages, the texts for your coding assistant and the helpers, and the office all speak Chinese and English. The language follows your system on first launch and you can switch it in the welcome window or in Settings.
+Current state: 0.7.0 is the current release. The exe is Windows-only; the pages, the texts for your coding assistant and the helpers, and the office all speak Chinese and English. The language follows your system on first launch and you can switch it in the welcome window or in Settings.
 
 ## What it does
 
@@ -91,7 +91,7 @@ Four pages in the top bar: **Tasks, Helpers, Capabilities, Settings**; on the ri
 
 **Quota**: three coding plans are recognised — Kimi Code membership, Zhipu GLM Coding Plan, MiniMax Token Plan (entering their API address picks the right lookup). For anything else choose "Custom" under Advanced in the helper's settings and give the lookup URL and the path of the used percentage in its answer. Results show in the helper's details and in "What it cost" on the Tasks page.
 
-When something looks wrong, start with "Check" in the top bar (each failed item says what to do) or the check page (`/doctor`) and its "Copy the diagnostics" (paths and keys are masked; read it once more before posting an issue). What changed in each version is in [`docs/release-0.6.md`](docs/release-0.6.md).
+When something looks wrong, start with "Check" in the top bar (each failed item says what to do) or the check page (`/doctor`) and its "Copy the diagnostics" (paths and keys are masked; read it once more before posting an issue). What changed in each version is in [`docs/release-0.7.md`](docs/release-0.7.md).
 
 ## For developers
 
@@ -206,7 +206,7 @@ A few more facts:
 python -m boxbox serve                   # run from source, then open http://127.0.0.1:8878
 ```
 
-What changed in each version: [docs/release-0.6.md](docs/release-0.6.md) (0.6), [docs/release-0.5.md](docs/release-0.5.md) (0.5), [docs/release-0.4.md](docs/release-0.4.md) (0.4), [docs/release-0.3.md](docs/release-0.3.md) (0.3).
+What changed in each version: [docs/release-0.7.md](docs/release-0.7.md) (0.7), [docs/release-0.6.md](docs/release-0.6.md) (0.6), [docs/release-0.5.md](docs/release-0.5.md) (0.5), [docs/release-0.4.md](docs/release-0.4.md) (0.4), [docs/release-0.3.md](docs/release-0.3.md) (0.3).
 
 ## License, privacy and security
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import sys
 import threading
 
-from . import __version__, config, i18n, pi_catalog, tmpdir
+from . import __version__, accounts, config, i18n, launcher, pi_catalog, tmpdir
 from .dispatcher import Dispatcher
 from .facades.http import Core
 from .facades.http import serve as http_serve
@@ -16,6 +16,10 @@ _stop_event = threading.Event()        # serve() 的主线在这儿等；stop() 
 
 def build():
     config.ensure_dirs()
+    try:                                       # 0.6 按帮手存的 key 合成账号（只做一次，旧的那份留着）
+        accounts.migrate()
+    except Exception:                          # noqa: BLE001 - 合不成账号不能挡住核心启动：帮手照旧用自己那份 key
+        pass
     store = Store(config.DATA / "boxbox.db")
     d = Dispatcher(store)
     try:                                       # 核心启动时清一次孤儿临时目录（库里已经没有的卡）
@@ -27,6 +31,8 @@ def build():
         d.mark_crashed_runs()
     except Exception:                          # noqa: BLE001 - 查旧 run 坏了不能挡住核心启动
         pass
+    # 上次退出时停在「交回了、在等项目测试 / 自动检查」的卡：后台接着走（测试要跑几分钟，别挡着启动）
+    threading.Thread(target=d.resume_delivered, name="boxbox-resume-delivered", daemon=True).start()
     return store, d, Core(d)
 
 
@@ -69,6 +75,8 @@ def start(port: int | None = None):
     sys.stderr.write("boxbox core %s · http://127.0.0.1:%d · data=%s\n" % (__version__, port, config.DATA))
     # 先问好 Pi 自带的模型清单（换了 Pi 版本才真去问，约一秒）：第一次「测试连接」不用等它
     threading.Thread(target=pi_catalog.load, name="boxbox-pi-catalog", daemon=True).start()
+    # 编程软件起的小进程放到固定目录（第一次要拷 node，放后台）
+    threading.Thread(target=launcher.install, name="boxbox-launcher", daemon=True).start()
     return store, d, httpd, wd, port
 
 

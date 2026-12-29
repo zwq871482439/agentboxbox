@@ -19,6 +19,7 @@ ZH = {
     "leader.event.stuck": "{head} 卡住了 {tail}",
     "leader.event.issue": "{head} 报有问题 {tail}",
     "leader.event.note": "{head} 给你留了言",
+    "leader.event.note_dropped": "给 {to} 的留言没送到：{tid} 已经结束",
     "leader.event.rest_out": "{sid} {word}",
     "leader.event.rest_back": "{sid} 回来了，接着干 {tid}",
     "leader.no_news": "没新消息",
@@ -45,6 +46,16 @@ ZH = {
     "leader.event.half": "{head} {phrase} {tail}",
     "leader.shared": "还有另一个对话也在用「{station}」这个编程助手：待办、做完和确认两边共用。"
                      "要分开，请用户在帮手页再加一个编程助手，把新地址给其中一个对话。",
+    "brief.who": "你是 {me}。",
+    "brief.project": "你管 {root}。",
+    "brief.rules_title": "这个项目的规矩",
+    "brief.rule.item": "- {rule}",
+    "brief.others": "别的编程助手：{list}。",
+    "brief.peer": "{sid}（{state}）",
+    "brief.link.online": "连着",
+    "brief.link.never": "从没连上过",
+    "brief.link.stale": "{hours} 小时没连上",
+    "brief.notes": "给你的留言（{n} 条）：",
 }
 
 EN = {
@@ -68,6 +79,7 @@ EN = {
     "leader.event.stuck": "{head} is stuck on {tail}",
     "leader.event.issue": "{head} reported a problem with {tail}",
     "leader.event.note": "{head} left you a note",
+    "leader.event.note_dropped": "The note for {to} was not delivered: {tid} has ended",
     "leader.event.rest_out": "{sid} {word}",
     "leader.event.rest_back": "{sid} is back, carrying on with {tid}",
     "leader.no_news": "no new messages",
@@ -99,4 +111,14 @@ EN = {
     "leader.shared": "Another chat is also using “{station}” as the coding assistant: the to-do list, finished work "
                      "and confirmations are shared. To split them, ask the user to add another coding assistant on the "
                      "Helpers page and give the new address to one of the chats.",
+    "brief.who": "You are {me}.",
+    "brief.project": "You manage {root}.",
+    "brief.rules_title": "Rules of this project",
+    "brief.rule.item": "- {rule}",
+    "brief.others": "Other coding assistants: {list}.",
+    "brief.peer": "{sid} ({state})",
+    "brief.link.online": "connected",
+    "brief.link.never": "never connected",
+    "brief.link.stale": "not connected for {hours} hours",
+    "brief.notes": "Notes for you ({n}):",
 }

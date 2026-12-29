@@ -49,7 +49,11 @@ def tool_schemas(lg: str | None = None) -> dict:
                                                       "check": {"type": "string",
                                                                 "enum": ["exists", "size", "headings", "json", "commits", "command"]}}}}}},
                                     "files": {"type": "array", "items": {"type": "string"},
-                                              "description": i18n.t("mcp.assign.files", lg)}}}},
+                                              "description": i18n.t("mcp.assign.files", lg)},
+                                    "allow": {"type": "array", "items": {"type": "string", "enum": ["push", "pr"]},
+                                              "description": i18n.t("mcp.assign.allow", lg)},
+                                    "no_test": {"type": "string",
+                                                "description": i18n.t("mcp.assign.no_test", lg)}}}},
                    "required": ["station", "card"]}),
         "review": (i18n.t("mcp.review", lg),
                    {"type": "object", "properties": {"task_id": {"type": "string"},
@@ -64,13 +68,24 @@ def tool_schemas(lg: str | None = None) -> dict:
                                                       "station": {"type": "string",
                                                                   "description": i18n.t("mcp.resolve.station", lg)}},
                      "required": ["task_id", "action"]}),
+        "stop_command": (i18n.t("mcp.stop_command", lg),
+                         {"type": "object", "properties": {"task_id": {"type": "string"}},
+                          "required": ["task_id"]}),
         "report": (i18n.t("mcp.report", lg),
                    {"type": "object", "properties": {"task_id": {"type": "string"},
                                                     "status": {"type": "string", "enum": ["heartbeat", "done", "blocked", "issue"]},
                                                     "summary": {"type": "string"}}, "required": ["task_id", "status"]}),
         "post": (i18n.t("mcp.post", lg),
-                 {"type": "object", "properties": {"to": {"type": "string"}, "text": {"type": "string"}},
+                 {"type": "object", "properties": {"to": {"type": "string"}, "text": {"type": "string"},
+                                                   "task_id": {"type": "string", "description": i18n.t("mcp.post.task_id", lg)}},
                   "required": ["to", "text"]}),
+        "project": (i18n.t("mcp.project", lg),
+                    {"type": "object", "properties": {
+                        "action": {"type": "string", "enum": ["show", "add_rule", "remove_rule", "set_test_cmd", "set_prep_cmd"],
+                                   "description": i18n.t("mcp.project.action", lg)},
+                        "text": {"type": "string", "description": i18n.t("mcp.project.text", lg)},
+                        "index": {"type": "integer", "minimum": 1, "description": i18n.t("mcp.project.index", lg)}},
+                     "required": ["action"]}),
         "read_inbox": (i18n.t("mcp.read_inbox", lg), empty),
         "wait_for_update": (i18n.t("mcp.wait_for_update", lg),
                             {"type": "object", "properties": {
@@ -78,8 +93,8 @@ def tool_schemas(lg: str | None = None) -> dict:
     }
 
 
-LEADER_TOOLS = ("get_briefing", "get_board", "get_todo", "get_task", "assign", "review", "resolve", "post", "read_inbox",
-                "wait_for_update")
+LEADER_TOOLS = ("get_briefing", "get_board", "get_todo", "get_task", "assign", "review", "resolve", "stop_command",
+                "post", "project", "read_inbox", "wait_for_update")
 MEMBER_TOOLS = ("get_briefing", "get_board", "get_task", "report")
 
 
@@ -204,7 +219,9 @@ def handle(msg: dict, station: str, role: str, call, lang: str | None = None, lo
             "protocolVersion": params.get("protocolVersion") or PROTOCOL_FALLBACK,
             "capabilities": {"tools": {"listChanged": False}, "prompts": {"listChanged": False}},
             "serverInfo": {"name": "boxbox", "version": __import__("boxbox").__version__},
-            "instructions": i18n.t(instr_key, lg, sid=station or i18n.t("mcp.no_station", lg), role=role)}}
+            "instructions": i18n.t(instr_key, lg, sid=station or i18n.t("mcp.no_station", lg), role=role),
+            # stdio 小进程记下这句，盒子没开时照它回（按这个工位的语言）
+            "_meta": {"boxbox/offline": i18n.t("mcp.box_closed", lg)}}}
     if mid is None or (method or "").startswith("notifications/"):
         return None
     if method == "ping":

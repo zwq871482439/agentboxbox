@@ -57,6 +57,8 @@ def _event_line(d, ev: dict, leader: str) -> str:
         if str(data.get("to") or "") != leader:
             return ""                       # 给别人的留言
         return i18n.t("leader.event.note", lg, head=head)
+    if kind == "note_dropped":
+        return i18n.t("leader.event.note_dropped", lg, to=str(data.get("to") or ""), tid=tid)
     return ""
 def _event_data(ev: dict) -> dict:
     """事件里带的结构化数据（json 列）。读不出来就当空的。"""
@@ -117,6 +119,8 @@ def _for_this_leader(d, ev: dict, leader: str) -> bool:
     kind = str(ev.get("kind") or "")
     if kind in ("rest_out", "rest_back"):
         return True
+    if kind == "note_dropped":
+        return str(_event_data(ev).get("by") or "") == leader   # 只告诉留话的那个编程助手
     tid = str(ev.get("task_id") or "")
     if tid:
         t = d.store.get_task(tid) if d is not None else None

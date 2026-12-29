@@ -1,11 +1,30 @@
 """页面和静态文件之外的接口：/api/* 和 /rpc/*。"""
 from __future__ import annotations
 
+import os
 import re
 import threading
 import urllib.parse
 
-from .. import __version__, capabilities, config, connectors, efficiency, i18n, pi_catalog, pi_config, providers, quota, runlog, scenes, tmpdir, tokens
+from .. import (
+    __version__,
+    accounts,
+    capabilities,
+    config,
+    connectors,
+    efficiency,
+    i18n,
+    pi_catalog,
+    pi_config,
+    projects,
+    providers,
+    quota,
+    runlog,
+    scenes,
+    tmpdir,
+    tokens,
+    worktrees,
+)
 from .. import live as live_view
 from ..store import now_iso
 from .http_const import (
@@ -30,14 +49,22 @@ def handle_get(h, u, q):
             if u.path == "/api/stations/live":
                 return h._json(live_view.follow(d, (q.get("id") or [""])[0]))
             if u.path == "/api/tasks":
+                rows = store.list_tasks(state=(q.get("state") or [None])[0], limit=int((q.get("limit") or ["200"])[0]))
+                names = projects.names_for_cards([t.get("card") or {} for t in rows])
                 return h._json({"tasks": [{k: t.get(k) for k in ("id", "title", "kind", "assignee", "state", "round", "dispatcher", "created_at", "updated_at")}
                                              | {"wait_reason": (t.get("card") or {}).get("wait_reason"),   # 排队原因（等这只猫腾出手 / 等接口）
-                                                "wait_text": d.wait_text(t)}   # 只有真在排队才写，跟卡详情同一句
-                                             for t in store.list_tasks(state=(q.get("state") or [None])[0], limit=int((q.get("limit") or ["200"])[0]))]})
+                                                "wait_text": d.wait_text(t),   # 只有真在排队才写，跟卡详情同一句
+                                                "project": name}   # 这张卡在哪个项目里
+                                             for t, name in zip(rows, names, strict=True)]})
             m = re.match(r"^/api/tasks/(\d{8}-\d{3})$", u.path)
             if m:
                 t = store.get_task(m.group(1))
-                return h._json({"task": _task_view(store, t, d)} if t else {"error": "not found"}, 200 if t else 404)
+                if not t:
+                    return h._json({"error": "not found"}, 404)
+                view = _task_view(store, t, d)
+                view["copy"] = _copy_view(t)
+                view["project"] = projects.names_for_cards([t.get("card") or {}])[0]
+                return h._json({"task": view})
             if u.path == "/api/todo":
                 return h._json(d.todo())
             if u.path == "/api/interrupted":                # 上次退出 / 崩溃时中断的卡（这批还没问过用户）
@@ -69,6 +96,17 @@ def handle_get(h, u, q):
                 return h._json(dict(ok=True, **config.onboard_progress()))
             if u.path == "/api/stations_def":
                 return h._json({"stations": config.stations()})
+            if u.path == "/api/projects":                        # 帮手页：编程助手管哪个项目、规矩、测试命令
+                return h._json({"ok": True, "projects": [{k: p.get(k) for k in ("id", "root", "name") + projects.FIELDS}
+                                                         for p in projects.load()]})
+            m = re.match(r"^/api/projects/([^/]+)/guess$", u.path)
+            if m:                                        # 猜这个项目该怎么跑测试（只猜，不自动登记）
+                proj = projects.get(m.group(1))
+                if proj is None:
+                    return h._json({"error": "not found"}, 404)
+                return h._json({"test_cmd": projects.guess_test_cmd(proj.get("root") or "")})
+            if u.path == "/api/accounts":                       # 模型平台账号：不带 key，只说有没有、谁在用
+                return h._json({"ok": True, "accounts": accounts.view()})
             m = re.match(r"^/api/exchange/([^/]+)/log$", u.path)
             if m:                                              # 文件档工位的交换记录（onboard v0.2 §6）
                 sid = urllib.parse.unquote(m.group(1))
@@ -158,11 +196,13 @@ def handle_get(h, u, q):
                         t = store.get_task(tid)
                         assignee_of[tid] = t["assignee"] if t else None
                 pend = config.pending_open_station()      # 第 6 条：刚招、还在开箱的工位（办公室先不画）
+                if pend and store.tasks_of_station(pend, 1):
+                    pend = ""                            # 已经接过活的猫一律照画，别再藏着
                 stations_def = config.stations()
                 quotas = {}
                 for st in stations_def:
                     sid = str(st.get("id") or "")
-                    if not sid or str((st.get("quota") or {}).get("mode") or "off") == "off":
+                    if not sid or not st.get("enabled", True) or str((st.get("quota") or {}).get("mode") or "off") == "off":
                         continue
                     res = quota.read(store, st)
                     if isinstance(res, dict):
@@ -197,6 +237,9 @@ def handle_post(h, u, body):
                 return h._json({"ok": False, "code": "no_window"}, 409)
             threading.Thread(target=show, name="boxbox-show", daemon=True).start()
             return h._json({"ok": True})
+        m = re.match(r"^/api/tasks/(\d{8}-\d{3})/drop_copy$", u.path)
+        if m:                                            # 用户点了「删掉副本」：只删盒子开的那份，分支留着
+            return _drop_copy(h, m.group(1))
         m = re.match(r"^/api/tasks/(\d{8}-\d{3})/decide$", u.path)
         if m:                                            # 用户在看板上替首领拍板：通过 / 打回 / 再派一次 / 撤掉
             d, act = h.core.d, str(body.get("action") or "")
@@ -251,6 +294,31 @@ def handle_post(h, u, body):
             if body.get("all"):
                 ids = [c["task_id"] for c in d.interrupted_cards()]
             return h._json(d.dismiss_interrupted(ids, to_leader=bool(body.get("to_leader"))))
+        m = re.match(r"^/api/projects/([^/]+)$", u.path)
+        if m and m.group(1) != "bind":                   # 改项目上的规矩 / 测试命令 / 准备命令（bind 是绑项目，在下面）
+            fields = {k: body[k] for k in projects.FIELDS if k in body}
+            proj = projects.update(m.group(1), **fields)
+            if proj is None:
+                return h._json({"error": "not found"}, 404)
+            return h._json({"ok": True, "project": proj})
+        if u.path == "/api/projects/bind":                   # 编程助手绑项目：给「加一个项目」界面和测试用
+            lg = i18n.lang()
+            leader = str(body.get("leader") or "")
+            folder = str(body.get("folder") or "").strip()
+            st = config.station(leader)
+            if st is None:
+                return h._json({"ok": False, "code": "station_unknown",
+                                "text": i18n.t("api.station_unknown", lg, sid=leader)}, 404)
+            proj, why = projects.bind_leader(leader, folder)
+            if proj is None:
+                code = "not_leader" if why == "not_leader" else "no_folder"
+                key = "api.project_not_leader" if why == "not_leader" else "api.project_no_folder"
+                return h._json({"ok": False, "code": code, "text": i18n.t(key, lg, folder=folder, sid=leader)}, 400)
+            moved = projects.move_open_tasks(h.core.d.store, proj["id"], leader) if body.get("move") else []
+            if moved:
+                h.core.d.store.event("tasks_moved", i18n.t("ev.tasks_moved", lg, n=len(moved), sid=leader, root=proj["root"]), leader)
+            return h._json({"ok": True, "leader": leader, "project": proj, "moved": moved,
+                            "text": i18n.t("api.project_bound", lg, sid=leader, root=proj["root"], n=len(moved))})
         if u.path == "/api/settings":
             with config._WRITE_LOCK:   # 上岗页会同时发存设置和存上岗进度：读改写三步要原子，不然丢一边
                 s = config.settings()
@@ -273,6 +341,7 @@ def handle_post(h, u, body):
             add_leader = bool(st.get("add_leader"))           # 工位页「再加一个首领」才带；上岗是换掉主首领
             st = {k: v for k, v in st.items() if k != "add_leader"}
             st = dict(st, role=normalize_role(st.get("role")))
+            new_acct = "account" in st and not st.get("account")   # 表单选了「新账号」：等它自己的新 key，先别归组
             errs = _station_errors(st)
             if errs:
                 return h._json({"ok": False, "code": "station_invalid",
@@ -285,13 +354,21 @@ def handle_post(h, u, body):
                 st["pi"] = {k: v for k, v in st["pi"].items() if k not in ("api_key_env", "host")}
             with config._WRITE_LOCK:   # 读改写工位要原子：和同时来的改名 / 兼容开关自愈不互相覆盖
                 cur = config.stations()
+                off_duty = False
                 items = [s for s in cur if s.get("id") != st["id"]]
                 old = next((s for s in cur if s.get("id") == st["id"]), None)     # 已有的猫不挪位置
+                try:
+                    st = accounts.keep_or_leave(st, old)          # 选了账号就照账号填地址；地址改了就离开原账号
+                except KeyError:
+                    return h._json({"ok": False, "code": "account_unknown",
+                                    "text": i18n.t("api.account_unknown", i18n.lang())}, 400)
                 # 放回原来的位置：主首领是列表里第一个首领，改个样子不能把它挪到后面、让别的首领顶上来
                 at = next((i for i, s in enumerate(cur) if s.get("id") == st["id"]), None)
                 st = pi_catalog.keep_compat(old, st)          # 只改名字 / 样子：之前自动打开的兼容开关留着
                 if old is not None and "label" not in st and old.get("label"):
                     st["label"] = old["label"]   # 改配置的表单不带显示名：改过的名字留着
+                if old is not None and not st.get("project") and old.get("project"):
+                    st["project"] = old["project"]   # 工位表单不带项目：绑好的项目留着
                 if st.get("role") == "leader":
                     # 名字撞上打工猫就拒掉，不能把猫改成首领（接活方式对不上）
                     if old is not None and old.get("role") != "leader":
@@ -305,14 +382,16 @@ def handle_post(h, u, body):
                         config.set_secret(primary, None)
                         h.core.d.runners.pop(primary, None)
                     st["slot"] = config.LEADER_SLOT
-                elif old is not None:
-                    st["slot"] = old.get("slot")
-                else:                                              # 新猫：A→F 里第一个空位
-                    given = str(st.get("slot") or "")
+                else:
+                    # 工位只给上岗的：六个满了就存成没上岗（配置、账号、样子都留着）
+                    given = str(st.get("slot") or "") or str((old or {}).get("slot") or "")
                     slot = given if given in config.SLOTS else config.next_slot(items)
                     if slot is None:
-                        return h._json({"ok": False, "code": "slots_full", "text": i18n.t("api.slots_full", i18n.lang())}, 400)
-                    st["slot"] = slot
+                        off_duty = True
+                        st["enabled"] = False
+                        st.pop("slot", None)
+                    else:
+                        st["slot"] = slot
                 if at is None:
                     items.append(st)
                 else:
@@ -325,8 +404,47 @@ def handle_post(h, u, body):
             # 配置保存过了（哪怕只改了名字）：配置有问题的标记清掉，排队的卡用新配置开工
             if old is not None:
                 h.core.d.release_config_bad(st["id"])
+            if not new_acct:
+                accounts.migrate()         # 离开账号的帮手按「地址 + key」重新归组
+            if st.get("account"):
+                accounts.resync(str(st["account"]))   # 在帮手表单上改了账号的额度设置：同账号的一起跟上
             h.core.d.drop_idle_runners()   # 丢掉没在跑进程的运行器：在跑的卡不能误伤
-            return h._json({"ok": True, "station": st, "stations": config.stations()})
+            out = {"ok": True, "station": config.station(st["id"]) or st, "stations": config.stations(),
+                   "on_duty": bool((config.station(st["id"]) or st).get("enabled", True))}
+            if off_duty:
+                out["text"] = i18n.t("api.slots_full_saved", i18n.lang())
+            return h._json(out)
+        if u.path == "/api/accounts":                     # 新建 / 改账号：{id?, label, base_url, api, provider_id, quota, api_key?}
+            lg = i18n.lang()
+            try:
+                out = accounts.upsert(body)
+            except KeyError:
+                return h._json({"ok": False, "code": "account_unknown", "text": i18n.t("api.account_unknown", lg)}, 404)
+            except ValueError as e:
+                return h._json({"ok": False, "code": "account_invalid",
+                                "text": i18n.t("api.account_bad_" + str(e), lg)}, 400)
+            for sid in out["users"]:                     # 换了 key / 地址：配置有问题的标记清掉，下一个任务用新的
+                h.core.d.release_config_bad(sid)
+            h.core.d.drop_idle_runners()
+            h.core.d.store.event("account_saved", i18n.t("api.account_saved", lg, label=out["account"]["label"],
+                                                         n=len(out["users"])))
+            return h._json({"ok": True, "account": dict(out["account"], has_key=bool(accounts.key_of(out["account"]["id"])),
+                                                    key_tail=accounts.key_tail(out["account"]["id"])),
+                            "users": out["users"]})
+        if u.path == "/api/accounts/check":                 # 按账号测连接：{id} 测已存的，或 {base_url, api, provider_id, api_key, model?} 测没存的
+            lg = i18n.lang()
+            try:
+                out = accounts.check(body)
+            except KeyError:
+                return h._json({"ok": False, "code": "account_unknown", "text": i18n.t("api.account_unknown", lg)}, 404)
+            return h._json(out)
+        if u.path == "/api/accounts/delete":
+            lg = i18n.lang()
+            left = accounts.delete(str(body.get("id") or ""))
+            if left:
+                return h._json({"ok": False, "code": "account_in_use", "users": left,
+                                "text": i18n.t("api.account_in_use", lg, who=i18n.t("list.sep", lg).join(left))}, 409)
+            return h._json({"ok": True, "accounts": accounts.view()})
         if u.path == "/api/stations/label":   # 改显示名：id 不变，手上的卡、额度、密钥、连接地址都不动
             lg = i18n.lang()
             sid = str(body.get("id") or "")
@@ -353,6 +471,8 @@ def handle_post(h, u, body):
                         s.pop("label", None)   # 空字符串 = 清掉，显示回 id
                 config.save_stations(items)
             return h._json({"ok": True, "id": sid, "label": label})
+        if u.path == "/api/stations/duty":                     # 上岗 / 下岗：启用 = 上工位，停用 = 下工位
+            return _duty(h, body)
         if u.path == "/api/stations/copy":                     # 复制一只打工猫（工牌上的「复制」）
             sid = str(body.get("id") or "")
             src = config.station(sid)
@@ -364,13 +484,12 @@ def handle_post(h, u, body):
                                 "text": i18n.t("api.leader_no_copy", i18n.lang())}, 400)
             items = config.stations()
             slot = config.next_slot(items)
-            if slot is None:
-                return h._json({"ok": False, "code": "slots_full", "text": i18n.t("api.slots_full", i18n.lang())}, 400)
+            on_duty = slot is not None       # 六个满了也照样复制：先存成没上岗
+            lg = i18n.lang()
             new_id = _copy_name(str(src.get("id") or ""), items)
             st = {k: v for k, v in src.items() if k not in COPY_SKIP and k not in COPY_DECOR}
             # 复制出来的猫不共用原猫的工作目录：原目录是 git 仓库就在旁边建一个 worktree（分支 bx/<新工位>），
             # 建不了 / 没设目录 / 不是 git 仓库 → 新猫不设 cwd，派活时自动用 data/work/<新工位>，也不共用
-            lg = i18n.lang()
             src_cwd = str(src.get("cwd") or "").strip()
             copy_note = ""
             if src_cwd and _is_git_repo(src_cwd):
@@ -384,15 +503,26 @@ def handle_post(h, u, body):
                 copy_note = i18n.t("api.copy_note_nogit", lg, sid=sid)
             else:
                 copy_note = i18n.t("api.copy_note_nodir", lg, sid=sid)
-            st.update(id=new_id, role="member", slot=slot, enabled=src.get("enabled", True))
+            st.update(id=new_id, role="member", enabled=bool(src.get("enabled", True)) and on_duty)
+            if on_duty:
+                st["slot"] = slot
+            else:
+                st.pop("slot", None)
             items.append(st)
             config.save_stations(items)
             key = config.get_secret(sid)                       # API key 一起给新工位
             if key:
                 config.set_secret(new_id, key)
-            h.core.d.store.event("station_copy", i18n.t("api.station_copied", lg, src=sid, dst=new_id, slot=slot, note=copy_note), new_id)
+            if on_duty:
+                h.core.d.store.event("station_copy", i18n.t("api.station_copied", lg, src=sid, dst=new_id, slot=slot,
+                                                            note=copy_note), new_id)
+                text = i18n.t("api.copied", lg, dst=new_id, slot=slot, note=copy_note)
+            else:
+                h.core.d.store.event("station_copy", i18n.t("api.station_copied_off", lg, src=sid, dst=new_id,
+                                                            note=copy_note), new_id)
+                text = i18n.t("api.copied_off", lg, dst=new_id, note=copy_note)
             return h._json({"ok": True, "station": st, "stations": config.stations(),
-                               "text": i18n.t("api.copied", lg, dst=new_id, slot=slot, note=copy_note)})
+                            "on_duty": on_duty, "text": text})
         if u.path == "/api/stations/delete":
             sid = str(body.get("id") or "")
             d = h.core.d
@@ -451,12 +581,13 @@ def handle_post(h, u, body):
             if "\n" in key or "\r" in key:
                 return h._json({"ok": False, "code": "bad_key",
                                 "text": i18n.t("api.bad_key", i18n.lang())}, 400)
+            aid = str((config.station(sid) or {}).get("account") or "")
             config.set_secret(sid, key or None)
-            h.core.d.release_config_bad(sid)                # 改了 key：配置有问题的标记清掉，排队的卡接着开
-            runner = h.core.d.runners.get(sid)
-            if not (runner is not None and getattr(runner, "live", None)):
-                h.core.d.runners.pop(sid, None)             # next run rebuilds the env with the new key
-            # 手上还有在跑的进程就别丢运行器（进程表在它手上，丢了在跑的卡会被误记失败）
+            accounts.migrate()                             # 新帮手的第一把 key：按「地址 + key」归进账号
+            # 用账号的帮手换 key 就是换账号的 key：同账号的帮手一起清掉配置有问题的标记，下一个任务用新的
+            for x in (accounts.users(aid) if aid and key else [sid]):
+                h.core.d.release_config_bad(x)
+            h.core.d.drop_idle_runners()                   # 手上有在跑进程的运行器留着（进程表在它手上）
             h.core.d.store.event("secret_set" if key else "secret_cleared",
                                  i18n.t("api.secret_set" if key else "api.secret_cleared", i18n.lang(), sid=sid), sid)
             return h._json({"ok": True, "station": sid, "has_key": bool(key)})
@@ -476,3 +607,93 @@ def handle_post(h, u, body):
         return h._json({"error": "not found"}, 404)
     except Exception as e:  # noqa: BLE001
         return h._json({"ok": False, "code": "error", "text": str(e)}, 500)
+
+
+def _copy_view(t: dict) -> dict:
+    """这张卡的盒子副本：分支、路径、还在不在。没开过副本 → 空。"""
+    card = t.get("card") or {}
+    if not card.get("worktree_by_box"):
+        return {}
+    path = str(card.get("cwd") or "")
+    return {"branch": str(card.get("worktree_branch") or worktrees.branch(str(t.get("id") or ""))),
+            "path": path, "exists": bool(path) and os.path.isdir(path)}
+
+
+def _drop_copy(h, task_id: str):
+    """删掉盒子给这张卡开的副本。任务还没收尾、不是盒子开的、或者目录已经没了 → 说清楚为什么。"""
+    lg = i18n.lang()
+    d = h.core.d
+    t = d.store.get_task(task_id)
+    if t is None:
+        return h._json({"ok": False, "code": "not_found", "text": i18n.t("api.drop_copy_missing", lg)}, 404)
+    if t.get("state") not in ("done", "cancelled"):
+        return h._json({"ok": False, "code": "not_finished", "text": i18n.t("api.drop_copy_not_finished", lg)})
+    card = t.get("card") or {}
+    if not card.get("worktree_by_box"):
+        return h._json({"ok": False, "code": "no_copy", "text": i18n.t("api.drop_copy_no_copy", lg)})
+    path = str(card.get("cwd") or "")
+    if not path or not os.path.isdir(path):
+        return h._json({"ok": False, "code": "no_copy", "text": i18n.t("api.drop_copy_gone", lg)})
+    worktrees.drop(card)
+    d.store.event("worktree_dropped", i18n.t("ev.worktree_dropped", lg, path=path), "", task_id)
+    return h._json({"ok": True, "text": i18n.t("api.drop_copy_done", lg, path=path)})
+
+
+def _duty(h, body):
+    """上岗 / 下岗：启用 = 上工位，停用 = 下工位。帮手可以配很多个，工位只有六个。"""
+    lg = i18n.lang()
+    sid = str(body.get("id") or "")
+    st = config.station(sid)
+    if st is None:
+        return h._json({"ok": False, "code": "station_unknown",
+                        "text": i18n.t("api.station_unknown", lg, sid=sid)}, 404)
+    if st.get("role") == "leader":
+        return h._json({"ok": False, "code": "not_member",
+                        "text": i18n.t("api.duty_leader", lg)}, 400)
+    if body.get("on"):
+        return _duty_on(h, st, lg)
+    return _duty_off(h, st, lg, str(body.get("when") or ""))
+
+
+def _duty_on(h, st, lg):
+    """上岗：有空工位就上岗；六个都满了说清楚现在谁闲着。"""
+    d = h.core.d
+    sid = str(st.get("id") or "")
+    if st.get("enabled", True) and st.get("slot"):
+        return h._json({"ok": True, "on_duty": True, "station": st, "stations": config.stations()})
+    slot = config.next_slot(config.stations(), ignore_id=sid)
+    if slot is None:
+        idle = [b for b in d.board() if b.get("role") == "member" and b.get("word_code") == "idle"]
+        names = i18n.t("list.sep", lg).join(str(b.get("slot") or b.get("id") or "") for b in idle)
+        return h._json({"ok": False, "code": "slots_full", "idle": [b.get("id") for b in idle],
+                        "text": i18n.t("api.duty_slots_full", lg, list=names)}, 409)
+    new = config.set_duty(sid, True)
+    d.store.event("duty_on", i18n.t("ev.duty_on", lg, sid=sid, slot=slot), sid)
+    return h._json({"ok": True, "on_duty": True, "station": new, "stations": config.stations(),
+                    "text": i18n.t("api.duty_on", lg, sid=sid, slot=slot)})
+
+
+def _duty_off(h, st, lg, when):
+    """下岗：手上没活直接下；有活看 when（now = 现在停，after = 做完手上这张再下）。"""
+    d = h.core.d
+    sid = str(st.get("id") or "")
+    busy = _running_cards(d, sid)
+    if busy and when not in ("now", "after"):
+        t = busy[0]
+        return h._json({"ok": False, "code": "busy", "task_id": t["id"], "title": t["title"],
+                        "text": i18n.t("api.duty_busy", lg, sid=sid, title=t["title"])}, 409)
+    if busy and when == "now":
+        config.set_duty(sid, False)     # 先让出工位：排着的卡不会再自动开工
+        d.interrupt_station(sid, "duty_off")      # 停进程、手上的卡记中断
+        d.go_off_duty(sid)                         # 排着的退回、工位让出来
+        return h._json({"ok": True, "on_duty": False, "station": config.station(sid),
+                        "stations": config.stations(), "text": i18n.t("api.duty_off", lg, sid=sid)})
+    if busy and when == "after":
+        # 做完手上这张就下岗：排着的现在退回，不再给它新活
+        config.mark_off_after(sid, True)
+        d.return_queued_tasks(sid, i18n.t("ev.duty_off_why", lg, sid=sid))
+        return h._json({"ok": True, "on_duty": True, "off_after": True, "station": config.station(sid),
+                        "stations": config.stations(), "text": i18n.t("api.duty_off_after", lg, sid=sid)})
+    d.go_off_duty(sid)
+    return h._json({"ok": True, "on_duty": False, "station": config.station(sid),
+                    "stations": config.stations(), "text": i18n.t("api.duty_off", lg, sid=sid)})

@@ -1,5 +1,5 @@
 /* 上岗流程 · 打工猫那几步：招募（起名选样子）、接入方式（API key 自动跑 / 会话模式）、测试、保存。
-   Pi 那部分的表单在 pi-form.js 里（上岗和帮手页共用一份）。依赖 onboard-common.js（先加载）。 */
+   用 key 的接法只挑账号（模型平台 + key，账号页管）和模型；加账号用 acct-dialog.js。依赖 onboard-common.js（先加载）。 */
 (function () {
   "use strict";
   var NS = window.BXOB;
@@ -7,19 +7,34 @@
   var $ = NS.$, esc = NS.esc, num = NS.num, api = NS.api, post = NS.post;
   var win = NS.win, catCard = NS.catCard, wireCat = NS.wireCat;
   var dget = NS.dget, draft = NS.draft;
-  /* 共用表单的词条在 i18n-stations.js 的 pf.* 里（和帮手页同一份） */
-  function P(k, vars) { return window.BXi18n ? window.BXi18n.t(k, vars) : k; }
 
   /* ================= 这一份文件的文案（中文 / 英文） ================= */
   NS.addTxt("member", {
+    'access.acctLabel': ['账号', 'Account'],
+    'access.acctNew': ['＋ 加一个账号', '+ Add an account'],
+    'access.acctNone': ['还没有账号，先加一个', 'No account yet, add one first'],
+    'access.connFail': ['没连上：{why}', 'Did not connect: {why}'],
+    'access.connected': ['连上了：{model}', 'Connected: {model}'],
+    'access.modelLabel': ['模型', 'Model'],
+    'access.needAcct': ['先选一个账号', 'Pick an account first'],
+    'access.needModel': ['先选模型', 'Pick a model first'],
+    'access.testing': ['测试中…', 'Testing…'],
+    'access.unreachable': [
+      '现在连不上 {host}。先加进来，派给它的任务会等接口通了再开工。',
+      'Cannot reach {host} right now. It is added anyway; its tasks wait until the address works.'
+    ],
+    'access.whyAuth': ['key 不对，去账号页换一把', 'The key is not right; change it on the Accounts page'],
+    'access.whyBusy': ['服务商在忙，过一会儿再试', 'The provider is busy; try again later'],
+    'access.whyQuota': ['这个账号的额度用完了', 'This account is out of quota'],
+    'access.whyRoute': ['地址或接口类型不对，去账号页改', 'The address or type is wrong; fix it on the Accounts page'],
+    'access.whyUnknown': ['原因不明，再试一次', 'Unknown reason; try again'],
     'access.copyPath': ['复制路径', 'Copy the path'],
     'access.copyPrompt': ['复制这段话', 'Copy the text'],
     'access.doneBtn': ['接好了', 'Connected'],
     'access.modePi': ['用 API key 自动跑', 'Run it with an API key'],
     'access.modePiDesc': [
-      '盒子自己拉起这个帮手，派活就开工。模型平台、密钥、模型在下面填。',
-      'The box starts the helper by itself and work begins as soon as there is some. ' +
-        'Fill in the model platform, the key and the model below.'
+      '盒子自己拉起这个帮手，派活就开工。选一个账号（模型平台 + key）和模型。',
+      'The box starts the helper by itself and work begins as soon as there is some. Pick an account (platform + key) and a model.'
     ],
     'access.modeSched': ['会话模式', 'Check-in mode'],
     'access.modeSchedDesc': [
@@ -71,18 +86,6 @@
     'recruit.nameTaken': ['已经有叫「{name}」的猫了，换一个名字吧', 'A cat called “{name}” already exists, pick another name'],
     'recruit.title': ['加一个帮手', 'Add a helper'],
   });
-
-  var PI_APIS = ["anthropic-messages", "openai-completions", "openai-responses", "google-generative-ai"];
-  /* Pi 测试失败按退出码说人话：10 忙 / 11 没额度 / 12 连不上 / 13 key 不对 / 14 被路由拦下 */
-  var PI_FAIL = {
-    quota: [11, "pf.failQuota", "pf.failQuotaFix"],
-    unreachable: [12, "pf.failUnreachable", "pf.failUnreachableFix"],
-    auth: [13, "pf.failAuth", "pf.failAuthFix"],
-    route: [14, "pf.failRoute", "pf.failRouteFix"],
-    unknown: [1, "pf.failUnknown", "pf.failUnknownFix"]
-  };
-  NS.PI_FAIL = PI_FAIL;
-  var piForm = null;         /* 共用的 Pi 配置表（pi-form.js） */
 
   /* 把唯一条件写死——首领只派活不干活，没有打工猫就派不了卡。能先跳过，但要说清楚跳过的后果 */
   function whyMember() {
@@ -196,47 +199,128 @@
     w.$("#ob-pi-box").classList.toggle("hide", mode !== "pi");
     w.$("#ob-sched-box").classList.toggle("hide", mode !== "sched");
     draft({ m_mode: mode });
-    if (mode === "sched") { showSched(w); }
+    if (mode === "sched") { showSched(w); } else { loadAccts(w, ""); }   /* 每次切回来都重读：可能刚在账号页加了一个 */
   }
 
-  /* ---------- Pi 那部分：共用 pi-form.js 的表 ---------- */
+  /* ---------- 用 API key 自动跑：先选账号，再选模型（清单跟着账号的平台走）。key 在账号上，这里不填 ---------- */
+  var acctList = [];        /* 已有账号（不带 key） */
+  var platList = [];        /* 模型平台清单（每个平台带自己的模型） */
+
   function mountPiBox(w) {
-    var q = dget("m_quota", {}) || {};
     var box = w.$("#ob-pi-box");
-    box.innerHTML = '<div class="card"><div id="ob-pi-form"></div></div>';
-    piForm = window.BXPiForm.mount(box.querySelector("#ob-pi-form"), {
-      ids: window.BXPiForm.ids("ob-"),
-      value: {
-        base_url: String(dget("m_base", "")),
-        api: String(dget("m_api", PI_APIS[0])),
-        model: String(dget("m_model", "")),
-        model_id: String(dget("m_model_id", "")),
-        provider_id: String(dget("m_provider", "")),
-        context_window: num(dget("m_ctx", 200000), 200000),
-        max_tokens: num(dget("m_max", 32000), 32000),
-        quota: q
-      },
-      onChange: savePiDraft,
-      onTest: function (cfg) { return testPi(w, cfg); }
-    });
-    /* 接着做（刷新 / 关掉再开）时这只猫可能已经存过 key 了——问一句核心，
-       存过就把 key 框的占位换成「已存好」，测试也不用再填 key */
-    NS.piForm = piForm;
-    api("/api/stations").then(function (b) {
-      var row = null;
-      ((b.data || {}).stations || []).forEach(function (s) { if (s.id === S.memberName) { row = s; } });
-      setKeyed(!!(row && row.has_key));
+    box.innerHTML = '<div class="card">' +
+      '<div class="frow"><label class="lb" for="ob-acct">' + esc(NS.tx("member.access.acctLabel")) + "</label>" +
+      '<select id="ob-acct"></select> ' +
+      '<button type="button" class="pxb small" id="ob-acct-new">' + esc(NS.tx("member.access.acctNew")) + "</button></div>" +
+      '<div class="frow"><label class="lb" for="ob-model">' + esc(NS.tx("member.access.modelLabel")) + "</label>" +
+      '<span id="ob-model-box"></span></div>' +
+      '<div class="msg hide" id="ob-pi-test"></div>' +
+      '<div style="margin-top:8px"><button type="button" class="pxb main" id="ob-pi-test-btn">' +
+      esc(NS.tx("member.access.test")) + "</button></div></div>";
+    w.$("#ob-acct").onchange = function () { pickAcct(w, this.value); };
+    w.$("#ob-acct-new").onclick = function () { addAcct(w); };
+    w.$("#ob-pi-test-btn").onclick = function () { testPi(w); };
+  }
+  /* 已有账号列进下拉；一个都没有就提示先加一个（不自动弹小窗：想用会话模式的人不用先关它） */
+  function loadAccts(w, pick) {
+    return api("/api/accounts").then(function (r) {
+      acctList = (r.data && r.data.accounts) || [];
+      var sel = w.$("#ob-acct");
+      sel.innerHTML = acctList.map(function (a) {
+        return '<option value="' + esc(a.id) + '">' + esc(a.label || a.id) + "</option>";
+      }).join("");
+      if (!acctList.length) {
+        w.$("#ob-model-box").innerHTML = "";
+        w.msg("#ob-pi-test", "fail", NS.tx("member.access.acctNone"));
+        return;
+      }
+      var cur = pick || String(dget("m_acct", ""));
+      sel.value = acctList.some(function (a) { return a.id === cur; }) ? cur : acctList[0].id;
+      pickAcct(w, sel.value);
     });
   }
-  /* 表里改了值就存进草稿：刷新 / 关掉再开，刚才填的还在 */
-  function savePiDraft(cfg) {
-    var pi = cfg.pi;
-    draft({
-      m_base: pi.base_url, m_api: pi.api, m_model: pi.model,
-      m_ctx: pi.context_window, m_max: pi.max_tokens,
-      m_provider: pi.provider_id || "", m_model_id: pi.model_id || "",
-      m_quota: cfg.quota
+  function curAcct(w) {
+    var id = w.$("#ob-acct") ? w.$("#ob-acct").value : "";
+    return acctList.filter(function (a) { return a.id === id; })[0] || null;
+  }
+  function curModel(w) { return w.$("#ob-model") ? String(w.$("#ob-model").value || "").trim() : ""; }
+  function modelInfo(a, id) {
+    var plat = platList.filter(function (p) { return a && p.id === (a.provider_id || ""); })[0];
+    return ((plat && plat.models) || []).filter(function (m) { return m.id === id; })[0] || null;
+  }
+  function pickAcct(w, id) {
+    var a = acctList.filter(function (x) { return x.id === id; })[0];
+    if (!a) { return; }
+    draft({ m_acct: id });
+    w.msg("#ob-pi-test", "", "");
+    loadPlats().then(function () { fillModels(w, a); });
+  }
+  function loadPlats() {
+    if (platList.length) { return Promise.resolve(platList); }
+    return api("/api/providers").then(function (r) {
+      platList = (r.data && r.data.providers) || [];
+      return platList;
     });
+  }
+  /* 模型下拉照账号的平台；平台不在清单里（自己填的地址）就手填模型名 */
+  function fillModels(w, a) {
+    var box = w.$("#ob-model-box");
+    var plat = platList.filter(function (p) { return p.id === (a.provider_id || ""); })[0];
+    var models = (plat && plat.models) || [];
+    var cur = String(dget("m_model", ""));
+    if (models.length) {
+      box.innerHTML = '<select id="ob-model">' + models.map(function (m) {
+        return '<option value="' + esc(m.id) + '">' + esc(m.name || m.id) + "</option>";
+      }).join("") + "</select>";
+      w.$("#ob-model").value = models.some(function (m) { return m.id === cur; }) ? cur : models[0].id;
+    } else {
+      box.innerHTML = '<input id="ob-model" type="text" value="' + esc(cur) + '">';
+    }
+    w.$("#ob-model").onchange = function () { draft({ m_model: curModel(w) }); };
+    draft({ m_model: curModel(w) });
+  }
+  /* 新加一个账号：弹加账号小窗，存好了就选上它 */
+  function addAcct(w) {
+    if (!window.BXAcctDialog) { return; }
+    window.BXAcctDialog.open({ onSaved: function (acct) { loadAccts(w, (acct && acct.id) || ""); } });
+  }
+  /* 测试连接：拿账号的 key 试一次（key 不出核心） */
+  function testPi(w) {
+    var a = curAcct(w), model = curModel(w);
+    if (!a) { w.msg("#ob-pi-test", "fail", NS.tx("member.access.needAcct")); return; }
+    if (!model) { w.msg("#ob-pi-test", "fail", NS.tx("member.access.needModel")); return; }
+    w.msg("#ob-pi-test", "wait", NS.tx("member.access.testing"));
+    post("/api/accounts/check", { id: a.id, model: model }).then(function (r) {
+      var d = r.data || {};
+      if (d.ok) {
+        w.msg("#ob-pi-test", "ok", NS.tx("member.access.connected", { model: esc(model) }));
+        readyUp(w);
+      } else if (d.state === "unreachable") {
+        /* 连不上不算加不了：先加进来，派给它的任务会等接口通了再开工 */
+        w.msg("#ob-pi-test", "fail", NS.tx("member.access.unreachable", { host: esc(a.base_url || "") }));
+        readyUp(w);
+      } else {
+        w.msg("#ob-pi-test", "fail", NS.tx("member.access.connFail", { why: whyText(d.state) }));
+      }
+    }).catch(function (e) {
+      w.msg("#ob-pi-test", "fail", esc(String(e)));
+    });
+  }
+  function whyText(state) {
+    var k = { auth: "whyAuth", quota: "whyQuota", busy: "whyBusy", route: "whyRoute" }[state] || "whyUnknown";
+    return NS.tx("member.access." + k);
+  }
+  /* 存帮手：地址、接口类型、额度都照账号，上下文长度照清单里这个模型 */
+  function piStation(w) {
+    var a = curAcct(w), model = curModel(w), m = modelInfo(a, model);
+    var st = memberStation();
+    st.account = a.id;
+    st.pi = { base_url: a.base_url, api: a.api || "anthropic-messages", model: model, model_id: model,
+              context_window: num(m && m.context, 200000), max_tokens: num(m && m.output, 32000) };
+    if (a.provider_id) { st.pi.provider_id = a.provider_id; }
+    if (m && m.reasoning != null) { st.pi.reasoning = !!m.reasoning; }
+    st.quota = a.quota || { mode: "off" };
+    return st;
   }
   function memberStation() {
     return { id: S.memberName || NS.defaultMemberBase() + "A", role: "member", client: "pi",
@@ -245,74 +329,6 @@
   function readyUp(w) {
     w._ready = true;
     w.msg("#ob-m-msg", "ok", NS.tx("member.access.ready"));
-  }
-  /* key 存好没好这个状态走 S.memberHasKey；存好了 key 框就只是「想换才填」 */
-  function setKeyed(on) {
-    S.memberHasKey = !!on;
-    if (piForm) { piForm.setKeyed(S.memberHasKey); }
-  }
-  function keptNote() {
-    return S.memberHasKey ? P("pf.keyKept") : "";
-  }
-  function testPi(w, cfg) {
-    var pi = cfg.pi;
-    savePiDraft(cfg);
-    var miss = [];
-    if (!pi.base_url) { miss.push(P("pf.base")); }
-    if (!pi.model) { miss.push(P("pf.model")); }
-    if (!(pi.context_window > 0)) { miss.push(P("pf.ctx")); }
-    if (!(pi.max_tokens > 0)) { miss.push(P("pf.max")); }
-    if (!cfg.key && !S.memberHasKey) { miss.push(P("pf.key")); }
-    if (miss.length) { piForm.setMessage("fail", P("pf.missFields", { x: esc(miss.join("、")) })); return; }
-    piForm.setMessage("wait", P("pf.testing"));
-    var t0 = Date.now();
-    var st = memberStation();
-    st.pi = pi;
-    st.quota = cfg.quota;
-    post("/api/stations", st).then(function (r) {
-      if (!r.ok || !r.data.ok) {
-        piForm.setMessage("fail", P("pf.registerFail",
-          { why: esc((r.data.errors || [r.data.text || P("pf.unknownWhy")]).join("；")) }));
-        return null;
-      }
-      if (!cfg.key) { return api("/api/pi/check?station=" + encodeURIComponent(S.memberName)); }
-      return post("/api/secrets", { station: S.memberName, api_key: cfg.key }).then(function (r2) {
-        if (!r2.ok || !r2.data.ok) {
-          piForm.setMessage("fail", P("pf.keySaveFail", { why: esc(r2.data.text || P("pf.unknownWhy")) }));
-          return null;
-        }
-        piForm.clearKey();                 /* 填过就不再留在页面里，更不进草稿 */
-        setKeyed(true);                    /* key 存好了——之后测试失败也不丢，不逼用户重填 */
-        return api("/api/pi/check?station=" + encodeURIComponent(S.memberName));
-      });
-    }).then(function (r) {
-      if (!r) { return; }
-      var d = r.data || {};
-      var secs = ((Date.now() - t0) / 1000).toFixed(1);
-      var raw = d.text && d.text !== "ok" ?
-        '<details class="msg-detail"><summary>' + esc(P("pf.detail")) + "</summary><pre>" +
-        esc(String(d.text).slice(0, 300)) + "</pre></details>" : "";
-      if (r.ok && (d.ok || d.state === "ok")) {
-        /* 盒子按模型平台的要求自动改过设置，就把改了什么一起说（d.text 是那句说明） */
-        piForm.setMessage("ok", P("pf.connected", { model: esc(pi.model), n: secs }) +
-          (d.text && d.text !== "ok" ? "<br>" + esc(d.text) : ""));
-        readyUp(w);
-      } else if (d.state === "limited") {
-        /* 429 / 太忙：请求到了模型平台、密钥也认了——算连上，只提醒一句它这会儿在限流 */
-        piForm.setMessage("ok", P("pf.connectedLimited", { model: esc(pi.model) }) + raw);
-        readyUp(w);
-      } else if (d.state === "unreachable") {
-        /* 连不上不算招不了——这只猫先招进来，派给它的卡会排队等接口，连上自动开工 */
-        piForm.setMessage("fail", P("pf.unreachable", { host: esc(d.host || pi.base_url || "?") }) + keptNote());
-        readyUp(w);
-      } else {
-        var f = PI_FAIL[d.state] || PI_FAIL.unknown;
-        /* 给用户看的只按状态说人话；平台原文收进默认折叠的详情（后端已脱敏、截到 300 字）。
-           除了 key 本身不对，别的失败都带上「key 已经存好了」——别让人以为没存上、再填一遍 */
-        piForm.setMessage("fail", P(f[1]) + P("pf.howToFix", { x: P(f[2]) }) +
-          (d.state === "auth" ? "" : keptNote()) + raw);
-      }
-    });
   }
   function mountSchedBox(w, mode) {
     var box = w.$("#ob-sched-box");
@@ -378,15 +394,11 @@
   }
   function saveMember(w) {
     var mode = String(dget("m_mode", "pi"));
-    var st = mode === "sched"
-      ? schedStation(Math.max(5, num(w.$("#ob-every").value, 30)))
-      : memberStation();
-    if (mode !== "sched") {
-      var cfg = piForm.read();
-      savePiDraft(cfg);
-      st.pi = cfg.pi;
-      st.quota = cfg.quota;
+    if (mode !== "sched" && !curAcct(w)) {
+      w.msg("#ob-m-msg", "fail", NS.tx("member.access.needAcct"));
+      return Promise.resolve(false);
     }
+    var st = mode === "sched" ? schedStation(Math.max(5, num(w.$("#ob-every").value, 30))) : piStation(w);
     return post("/api/stations", st).then(function (r) {
       if (!r.ok || !r.data.ok) {
         w.msg("#ob-m-msg", "fail", NS.tx("member.access.saveFail",

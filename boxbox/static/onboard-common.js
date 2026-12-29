@@ -82,7 +82,6 @@
     state: null, prog: { step: "", played: [], draft: {} }, clients: [],
     leaderLook: { cat: 1, acc: {} }, leaderName: "", client: "",
     memberLook: { cat: 2, acc: {} }, memberName: "", memberSlot: "A", provMount: null,
-    memberHasKey: false      /* 这只打工猫的 key 存进 data/secrets.json 了吗（GET /api/stations 的 has_key） */
   };
   var SECRET_KEYS = ["api_key", "key", "m_key", "p_key", "ob-key"];   /* 这些不进草稿 */
   function save() { return NS.post("/api/onboard/progress", { step: S.prog.step, played: S.prog.played, draft: S.prog.draft }); }

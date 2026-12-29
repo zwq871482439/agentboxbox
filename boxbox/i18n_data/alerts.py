@@ -20,6 +20,7 @@ ZH = {
     "alert.config_bad": "{station} 的配置有问题：{why}",
     "alert.config_bad.action": "去帮手页点「修改配置」",
     "alert.leader_shared": "两个对话在用同一个编程助手「{station}」",
+    "alert.two_projects": "「{station}」在给 {n} 个项目派活：{names}。给别的项目单开一个编程助手，交回才不会混在一起",
     "alert.leader_shared.action": "去帮手页再加一个编程助手",
 }
 
@@ -41,5 +42,6 @@ EN = {
     "alert.config_bad": "{station} has a config problem: {why}",
     "alert.config_bad.action": "Open the Helpers page and click Change settings",
     "alert.leader_shared": "Two chats are using the same coding assistant “{station}”",
+    "alert.two_projects": "“{station}” is giving work in {n} projects: {names}. Add a coding assistant per project so the results don't mix",
     "alert.leader_shared.action": "Open the Helpers page and add another coding assistant",
 }

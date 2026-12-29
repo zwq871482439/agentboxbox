@@ -1,7 +1,9 @@
 """客户端连接器：告诉各 agent 客户端怎么连上 boxbox。
 
-0.3 起所有客户端（connectors.json 里 transport=http）的条目都只写
-`http://127.0.0.1:<端口>/mcp?station=<工位>`，客户端直接连核心，不起子进程、不占 exe 文件。
+0.7 起 Cursor / Claude Code / Codex（connectors.json 里 transport=stdio）的条目写 command：起盒子的 stdio 小进程
+（launcher.py：自带 node + boxbox-mcp.js，放在不随版本变的目录）。这几家的 url 条目断过一次就不重连，
+盒子退出再开要重启编程软件；小进程一直在，盒子回来下一次调用就能用。
+只能手贴片段的客户端（transport=http）照旧只写 `http://127.0.0.1:<端口>/mcp?station=<工位>`。
 
 盒子不替用户改 AI 软件的配置：写配置文件这条路（install）已经删掉，
 上岗改成用户自己复制条目。本模块现在只做两件事（§17.2「登记」）：
@@ -16,9 +18,10 @@ import tomllib
 import urllib.parse
 from pathlib import Path
 
-from . import i18n
+from . import i18n, launcher
 
 _DATA_FILE = Path(__file__).with_name("connectors.json")
+DEFAULT_CORE = "http://127.0.0.1:8878"
 
 
 def load() -> dict:
@@ -56,9 +59,26 @@ def mcp_url(station: str, core_url: str) -> str:
     return "%s/mcp?station=%s" % (core_url.rstrip("/"), urllib.parse.quote(station, safe=""))
 
 
-def server_entry(station: str, core_url: str, client: str | None = None) -> dict:
-    """这家客户端的 boxbox 条目：只写网址（+ http_entry 里的额外键），客户端直接连核心。"""
+def bridge_argv(station: str, core_url: str) -> list[str] | None:
+    """起小进程的整条命令：node、脚本、名字，端口不是默认的再带上盒子地址。找不到 node 返回 None。"""
+    cmd = launcher.command()
+    if cmd is None:
+        return None
+    core = core_url.rstrip("/")
+    return [cmd[0], cmd[1], station] + ([] if core == DEFAULT_CORE else [core])
+
+
+def _stdio(client: str | None, station: str, core_url: str) -> list[str] | None:
     conf = (load().get(client) or {}) if client else {}
+    return bridge_argv(station, core_url) if conf.get("transport") == "stdio" else None
+
+
+def server_entry(station: str, core_url: str, client: str | None = None) -> dict:
+    """这家客户端的 boxbox 条目：能起小进程的写 command + args，其余只写网址（+ http_entry 里的额外键）。"""
+    conf = (load().get(client) or {}) if client else {}
+    argv = _stdio(client, station, core_url)
+    if argv:
+        return dict(conf.get("stdio_entry") or {}, command=argv[0], args=argv[1:])
     return dict(conf.get("http_entry") or {}, url=mcp_url(station, core_url))
 
 
@@ -99,27 +119,78 @@ def _read_entry(path: Path, fmt: str) -> dict | None:
         return None
 
 
+def _servers(path: Path, fmt: str) -> dict:
+    """配置文件里的所有 MCP 条目（名字 → 条目）。读不到 / 格式不对 → 空。"""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    try:
+        doc = tomllib.loads(text) if fmt == "toml" else json.loads(text)
+    except (ValueError, tomllib.TOMLDecodeError):
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    servers = doc.get("mcp_servers" if fmt == "toml" else "mcpServers") or {}
+    return servers if isinstance(servers, dict) else {}
+
+
+def _is_box_entry(item: dict) -> bool:
+    """这条是不是猫猫盒子的：网址指着盒子的 /mcp 端点，或起的是盒子的小进程。
+    用户自己配的别的 MCP 服务器不算。"""
+    url = str(item.get("url") or "")
+    if url:
+        p = urllib.parse.urlparse(url)
+        host = (p.hostname or "").lower()
+        local = host in ("127.0.0.1", "localhost", "::1")
+        return local and p.path.rstrip("/").endswith("/mcp") and "station" in urllib.parse.parse_qs(p.query)
+    args = [str(a) for a in item.get("args") or []]
+    return any(a.endswith(launcher.SCRIPT.name) for a in args)
+
+
+def box_entries(client: str, path: Path) -> list[dict]:
+    """这个配置文件里指着猫猫盒子的条目：[{name, station}]。"""
+    entry = load().get(client) or {}
+    out = []
+    for name, item in _servers(path, str(entry.get("format") or "")).items():
+        if not isinstance(item, dict) or not _is_box_entry(item):
+            continue
+        station = _station_of(item)
+        if station:
+            out.append({"name": str(name), "station": station})
+    return out
+
+
 def _station_of(entry: dict | None) -> str | None:
     if not entry:
         return None
     if entry.get("url"):
         q = urllib.parse.parse_qs(urllib.parse.urlparse(str(entry["url"])).query)
         return (q.get("station") or [None])[0]
-    args = entry.get("args") or []
+    args = [str(a) for a in entry.get("args") or []]
     if "--station" in args:
         i = args.index("--station")
         if i + 1 < len(args):
             return args[i + 1]
+    if len(args) > 1 and args[0].endswith(launcher.SCRIPT.name):      # 小进程：脚本后面第一个就是名字
+        return args[1]
     return None
 
 
-def status(client: str, project_dir: str | None = None, home: str | None = None) -> dict:
-    """检查该客户端的配置文件是否存在、是否已有 boxbox 条目。"""
+PROJECT_CONFIG = {"cursor": ".cursor/mcp.json", "codex": ".codex/config.toml", "claude-code": ".mcp.json"}
+
+
+def project_config_path(client: str, root: str) -> Path | None:
+    """这个项目里那家的配置文件（第二个起的编程助手装在这里）；没有这家就返回 None。"""
+    rel = PROJECT_CONFIG.get(client)
+    return Path(str(root)) / rel if rel and root else None
+
+
+def status_at(client: str, path: Path) -> dict:
+    """看一个具体的配置文件里有没有猫猫盒子的条目。"""
     entry = load()[client]
-    path = resolve_path(client, project_dir, home)
-    if path is None:
-        return {"client": client, "path": None, "exists": False, "installed": False, "station": None}
     box_entry = _read_entry(path, entry["format"]) if path.exists() else None
+    args = [str(a) for a in (box_entry or {}).get("args") or []] if isinstance(box_entry, dict) else []
     return {
         "client": client,
         "path": str(path),
@@ -128,11 +199,23 @@ def status(client: str, project_dir: str | None = None, home: str | None = None)
         "station": _station_of(box_entry),
         "command": (box_entry or {}).get("command") if isinstance(box_entry, dict) else None,
         "url": (box_entry or {}).get("url") if isinstance(box_entry, dict) else None,
+        "bridge": bool(args) and args[0].endswith(launcher.SCRIPT.name),     # 起的是盒子的小进程，不是 exe 本身
     }
 
 
+def status(client: str, project_dir: str | None = None, home: str | None = None) -> dict:
+    """检查该客户端的配置文件是否存在、是否已有 boxbox 条目。"""
+    path = resolve_path(client, project_dir, home)
+    if path is None:
+        return {"client": client, "path": None, "exists": False, "installed": False, "station": None}
+    return status_at(client, path)
+
+
 def _toml_section(entry: dict) -> str:
-    """生成 [mcp_servers.boxbox] 段文本。json.dumps(ensure_ascii=False) 的输出是合法 TOML 基本字符串。"""
+    """生成 [mcp_servers.boxbox] 段文本。json.dumps(ensure_ascii=False) 的字符串和字符串数组都是合法 TOML。"""
+    if entry.get("command"):
+        return ("[mcp_servers.boxbox]\n" + f"command = {json.dumps(entry['command'], ensure_ascii=False)}\n"
+                + f"args = {json.dumps(entry.get('args') or [], ensure_ascii=False)}\n")
     return "[mcp_servers.boxbox]\n" + f"url = {json.dumps(entry['url'], ensure_ascii=False)}\n"
 
 
@@ -149,19 +232,51 @@ def snippet(client: str, station: str, core_url: str) -> str:
 
 
 def setup_cmd(client: str, station: str, core_url: str) -> str:
-    """这家客户端的一条安装命令（claude-code / codex 有）：connectors.json 里的 {url} 换成连接地址。没有就空串。
-    只给命令文本，不替用户执行。"""
-    tmpl = (load().get(client) or {}).get("install_cmd")
+    """这家客户端的一条安装命令（claude-code / codex 有）：能起小进程就给起小进程的，不然给写网址的。没有就空串。
+    只给命令文本，不替用户执行。每一段都加引号：路径里可能有空格，名字可能是中文。"""
+    conf = load().get(client) or {}
+    argv = _stdio(client, station, core_url)
+    if argv and conf.get("install_cmd"):
+        return str(conf["install_cmd"]).replace("{argv}", " ".join('"%s"' % a for a in argv))
+    tmpl = conf.get("install_cmd_url")
     return str(tmpl).replace("{url}", mcp_url(station, core_url)) if tmpl else ""
 
 
 def setup_link(client: str, station: str, core_url: str) -> str:
-    """一键安装链接（Cursor 有）：config 是 base64(JSON) 再做 URL 编码。没有就空串。"""
+    """一键安装链接（Cursor 有）：config 是 base64(这家的条目 JSON) 再做 URL 编码。没有就空串。"""
     tmpl = (load().get(client) or {}).get("install_link")
     if not tmpl:
         return ""
-    payload = json.dumps({"url": mcp_url(station, core_url)}, ensure_ascii=False).encode("utf-8")
+    payload = json.dumps(server_entry(station, core_url, client), ensure_ascii=False).encode("utf-8")
     return str(tmpl).replace("{config}", urllib.parse.quote(base64.b64encode(payload).decode("ascii"), safe=""))
+
+
+def project_setup(client: str, station: str, core_url: str, root: str, lang: str | None = None) -> dict:
+    """装在这个项目里（第二个起的编程助手用）：这家编程软件在这个项目里打开的对话就连它，别的项目还连原来那个。
+    Cursor 和 Codex 给项目里那个配置文件的路径和要加的一段，Claude Code 给在项目目录里跑的命令。盒子不替用户写。"""
+    lg = lang or i18n.lang()
+    root = str(root or "").rstrip("/\\")
+    if client == "claude-code":
+        cmd = setup_cmd(client, station, core_url)
+        return {"cmd": 'cd "%s"; %s' % (root, cmd)} if cmd else {}
+    if client == "cursor":
+        return {"path": root + "/.cursor/mcp.json", "snippet": snippet(client, station, core_url),
+                "note": i18n.t("conn.project.cursor_note", lg)}
+    if client == "codex":
+        return {"path": root + "/.codex/config.toml", "snippet": snippet(client, station, core_url),
+                "note": i18n.t("conn.project.codex_note", lg)}
+    return {}
+
+
+def old_url(client: str, station: str, core_url: str, project_dir: str | None = None) -> bool:
+    """这家客户端里装的还是 0.6 的网址接法（盒子退出再开要重启编程软件），而这一版能换成小进程。只读配置文件。"""
+    if not _stdio(client, station, core_url):
+        return False
+    try:
+        st = status(client, project_dir)
+    except Exception:  # noqa: BLE001 - 读不了配置就不提醒，不当成出错
+        return False
+    return bool(st.get("url")) and st.get("station") == station
 
 
 def dispatch_link(client: str, lang: str | None = None) -> str:

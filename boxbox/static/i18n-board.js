@@ -3,12 +3,14 @@ window.BXi18n.register({
   zh: {
     doc: { title: "任务 · 猫猫盒子" },
     bd: {
-      title: { station: "帮手", todo: "待办", cards: "任务" },
-      empty: { stations: "还没有帮手。去「帮手」页加一个。", todo: "没有待办。" },
+      title: { todo: "待办", cards: "任务" },
+      empty: { todo: "没有待办。" },
       filter: { all: "全部时间", today: "今天", 7: "近 7 天", 30: "近 30 天", custom: "自定义", to: "到", byUpdated: "按最后更新时间筛", fromTitle: "从哪一天开始（含当天）",
-        toTitle: "到哪一天为止（含当天）" },
+        toTitle: "到哪一天为止（含当天）", byProject: "按项目筛", allProjects: "全部项目" },
+      more: "⋯",
       exportCsv: "导出 CSV",
       exportCsvTitle: "导出当前筛选下的全部任务",
+      roundTag: "· 第 {n} 轮",
       state: {
         queued: "排队中", dispatched: "已派未开始", running: "进行中", delivered: "做完了",
         reviewing: "待确认", accepted: "已确认", done: "已完成", returned: "已退回重做",
@@ -29,18 +31,18 @@ window.BXi18n.register({
         watchdog_error: "看门狗出错", feedback: "编程助手反馈", cancelled: "已取消", handshake_ok: "连上",
         interrupted_handoff: "接手", resolve: "处理", rest_out: "歇着", rest_back: "回来",
         resume: "接着做", report_seen: "回报已看", done_seen: "完成已看", wrote_card: "写了任务单",
-        providers_refresh: "模型平台清单刷新", secret_set: "密钥已存", timeout: "超时",
+        providers_refresh: "模型平台清单刷新", secret_set: "密钥已存", account_saved: "账号已存", timeout: "超时",
         tmp_cleaned: "清临时文件", scene_play: "开场", standup: "站会", compat_fixed: "自动改设置",
         note_follow: "接着处理留言", notes_left: "留言没看完", config_ok: "配置已改",
+        guard_blocked: "拦下命令",
       },
       review: { leader: "编程助手", user: "你" },
-      sched: { never: "还没触发过", ago: "上次触发 {n} 分钟前" },
+      sched: { never: "还没触发过" },
       role: { leader: "编程助手", member: "帮手" },
       exit: { 0: "正常", 10: "对方忙", 11: "额度用完", 12: "连不上", 13: "密钥不对", 14: "配置不完整" },
       exitOther: "出错（码 {v}）",
       st: {
-        count: "{n} 个", empty: "还没有帮手。去「帮手」加一个。", minutes: "{n} 分钟",
-        todo: "待办 {n}", hint: "点帮手看怎么贴话", yourApp: "你常用的 AI 软件",
+        minutes: "{n} 分钟", yourApp: "你常用的 AI 软件",
       },
       todo: {
         count: "{n} 件", waitYou: "，等你定 {n} 件", allLeader: "，本来等编程助手处理，你也可以直接定", empty: "没有待办。",
@@ -59,6 +61,7 @@ window.BXi18n.register({
       /* 「花了多少」：标题行一句总数，点开才看两张表 */
       cost: {
         none: "没有价格", title: "花了多少", runs: "近 7 天 {n} 次运行", approx: "约 ¥{c}",
+        tokens: "输入 {i} 词元 · 输出 {o} 词元",
         usage: "用量", eff: "效率",
       },
       quota: { fail: "查询失败", used: "：已用 {n}%", reset: "，{t} 重置", window: { h5: "5 小时", week: "周", month: "月" } },
@@ -87,7 +90,7 @@ window.BXi18n.register({
         kv: {
           id: "编号", title: "标题", kind: "类别", station: "帮手", state: "状态", round: "第几轮",
           from: "发起", reviewer: "确认人", gates: "自动检查条数", created: "创建", updated: "更新",
-          delivered: "做完", done: "完成", usage: "用量", reason: "退回原因",
+          delivered: "做完", done: "完成", usage: "用量", reason: "退回原因", project: "项目",
         },
         waitYou: "（等你）", notCounted: "不计",
         result: "结果", next: "下一步", time: "用时",
@@ -105,12 +108,16 @@ window.BXi18n.register({
         runs: "运行（{n} 次）", runHead: "轮", runFrom: "起止", runResult: "结果", runStatus: "状态",
         runUsage: "用量", neverRan: "这个任务还没跑过。", gates: "自动检查", report: "回报", noReport: "还没有回报。",
         events: "事件（最近 {n} 条）", noEvents: "还没有事件。", running: "在跑", baseTitle: "基本信息",
+        copyTitle: "改动在哪", branch: "分支", copyBranch: "复制", copyPath: "副本",
+        copyGone: "副本已经删了（分支留着）。", dropCopy: "删掉副本",
+        dropCopyAsk: "删掉这份副本？里面没提交的改动会丢掉，找不回来。",
+        dropCopyDone: "副本删掉了。", dropCopyFail: "没删掉，再试一次。",
       },
       copy: { done: "已复制", fail: "复制失败" },
       csv: {
         head: "编号,标题,类别,帮手,状态,第几轮,发起,创建,更新", name: "boxbox-任务-{d}.csv",
       },
-      foot: { refresh: "任务页每 5 秒刷新一次。", version: "数据版本 {v}。" },
+
       eff: {
         empty: "近 7 天还没有跑完的任务。",
         loading: "正在读取…",
@@ -147,12 +154,15 @@ window.BXi18n.register({
   en: {
     doc: { title: "Tasks · agentboxbox" },
     bd: {
-      title: { station: "Helpers", todo: "To do", cards: "Tasks" },
-      empty: { stations: "No helpers yet. Add one on the Helpers page.", todo: "Nothing to do." },
+      title: { todo: "To do", cards: "Tasks" },
+      empty: { todo: "Nothing to do." },
       filter: { all: "All time", today: "Today", 7: "Last 7 days", 30: "Last 30 days", custom: "Custom", to: "to",
-        toTitle: "Up to this day (that day included)", byUpdated: "Filter by the last update time", fromTitle: "From this day (that day included)" },
+        toTitle: "Up to this day (that day included)", byUpdated: "Filter by the last update time", fromTitle: "From this day (that day included)",
+        byProject: "Filter by project", allProjects: "All projects" },
+      more: "⋯",
       exportCsv: "Export CSV",
       exportCsvTitle: "Export every task under the current filter",
+      roundTag: "· round {n}",
       state: {
         queued: "queued", dispatched: "given, not started", running: "working", delivered: "done",
         reviewing: "waiting for confirmation", accepted: "confirmed", done: "finished", returned: "sent back for rework",
@@ -175,18 +185,18 @@ window.BXi18n.register({
         watchdog_error: "watchdog error", feedback: "coding assistant feedback", cancelled: "cancelled", handshake_ok: "connected",
         interrupted_handoff: "handed over", resolve: "handled", rest_out: "taking a break", rest_back: "back",
         resume: "carries on", report_seen: "report read", done_seen: "done seen", wrote_card: "wrote a task sheet",
-        providers_refresh: "model platform list refreshed", secret_set: "key stored", timeout: "timed out",
+        providers_refresh: "model platform list refreshed", secret_set: "key stored", account_saved: "account saved", timeout: "timed out",
         tmp_cleaned: "temp files cleaned", scene_play: "opening", standup: "standup", compat_fixed: "settings fixed",
         note_follow: "picked up a note", notes_left: "notes left unread", config_ok: "settings saved",
+        guard_blocked: "blocked a command",
       },
       review: { leader: "your coding assistant", user: "you" },
-      sched: { never: "never fired yet", ago: "last fired {n} minutes ago" },
+      sched: { never: "never fired yet" },
       role: { leader: "Coding assistant", member: "Helper" },
       exit: { 0: "fine", 10: "the provider is busy", 11: "out of quota", 12: "cannot connect", 13: "wrong key", 14: "settings incomplete" },
       exitOther: "failed (code {v})",
       st: {
-        count: "{n}", empty: "No helpers yet. Add one on the Helpers page.",
-        minutes: "{n} min", todo: "tasks {n}", hint: "Click a helper to see what to paste", yourApp: "your AI app",
+        minutes: "{n} min", yourApp: "your AI app",
       },
       todo: {
         count: "{n}", waitYou: ", {n} waiting for you", allLeader: ", normally for your coding assistant, but you can decide them yourself",
@@ -204,7 +214,8 @@ window.BXi18n.register({
       },
       cost: {
         none: "no price", title: "What it cost", runs: "{n} runs in the last 7 days",
-        approx: "about ¥{c}", usage: "Usage", eff: "Efficiency",
+        approx: "about ¥{c}", tokens: "{i} in · {o} out",
+        usage: "Usage", eff: "Efficiency",
       },
       quota: { fail: "the check failed", used: ": {n}% used", reset: ", resets at {t}", window: { h5: "5 hours", week: "week", month: "month" } },
       tok: {
@@ -233,7 +244,7 @@ window.BXi18n.register({
         kv: {
           id: "No.", title: "Title", kind: "Kind", station: "Helper", state: "Status", round: "Round",
           from: "From", reviewer: "Confirmed by", gates: "Auto-checks", created: "Created", updated: "Updated",
-          delivered: "Handed in", done: "Done", usage: "Usage", reason: "Why it was sent back",
+          delivered: "Handed in", done: "Done", usage: "Usage", reason: "Why it was sent back", project: "Project",
         },
         waitYou: "(waiting for you)", notCounted: "not counted",
         result: "Result", next: "Next", time: "Time",
@@ -252,12 +263,15 @@ window.BXi18n.register({
         runs: "Runs ({n})", runHead: "Round", runFrom: "From → to", runResult: "Result", runStatus: "Status",
         runUsage: "Usage", neverRan: "This task has not run yet.", gates: "Auto-checks", report: "Report", noReport: "No report yet.",
         events: "Events (last {n})", noEvents: "No events yet.", running: "working", baseTitle: "The basics",
+        copyTitle: "Where the changes are", branch: "Branch", copyBranch: "Copy", copyPath: "Copy folder",
+        copyGone: "The copy is gone (the branch stays).", dropCopy: "Delete the copy",
+        dropCopyAsk: "Delete this copy? Uncommitted changes in it are lost for good.",
+        dropCopyDone: "The copy is deleted.", dropCopyFail: "Could not delete it, try again.",
       },
       copy: { done: "copied", fail: "copy failed" },
       csv: {
         head: "No.,Title,Kind,Helper,Status,Round,From,Created,Updated", name: "boxbox-tasks-{d}.csv",
       },
-      foot: { refresh: "The task page refreshes every 5 seconds.", version: "data version {v}" },
       eff: {
         empty: "No finished tasks in the last 7 days.",
         loading: "Loading…",

@@ -30,7 +30,8 @@ LEGAL = {"/legal/privacy": "PRIVACY.md", "/legal/license": "LICENSE",
          "/legal/notices": "THIRD_PARTY_NOTICES.md", "/legal/third-party": "THIRD_PARTY_LICENSES.txt"}
 
 PAGES = {"/": "home.html", "/board": "index.html", "/stations": "stations.html", "/doctor": "doctor.html",
-         "/office": "office.html", "/settings": "settings.html", "/capabilities": "capabilities.html"}
+         "/office": "office.html", "/settings": "settings.html",
+         "/accounts": "accounts.html"}
 
 PORT_REBIND_TRIES = 20          # 撞上禁用端口最多重绑几次
 
@@ -231,6 +232,11 @@ class Handler(BaseHTTPRequestHandler):
                     return None
                 p = config.BUNDLE / "office" / "office.html"
                 return self._file(p) if p.is_file() else self._json({"error": i18n.t("api.office_missing", i18n.lang())}, 404)
+            if u.path == "/capabilities":                # 能力页并进设置了，老链接跳过去
+                self.send_response(302)
+                self.send_header("Location", "/settings#caps")
+                self.end_headers()
+                return None
             if u.path in PAGES:
                 p = PKG_STATIC / PAGES[u.path]
                 if p.is_file():

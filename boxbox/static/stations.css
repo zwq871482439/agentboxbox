@@ -16,10 +16,6 @@ code,pre,.mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace}
 .head-l{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}
 .pagehead h1{font-size:22px}
 .pagehead .sub{color:var(--dim);font-size:13px;margin:4px 0 0}
-.backhome{flex:none;display:flex;align-items:center;min-height:32px}
-#bx-back.inhead{position:static;border:2px solid var(--ink);border-radius:0;background:var(--card);color:var(--ink);
-  padding:4px 10px;font:inherit;font-size:13px;box-shadow:2px 2px 0 rgba(42,38,32,.22)}
-#bx-back.inhead:hover{background:var(--panel);border-color:var(--red);color:var(--red)}
 .headbtns{display:flex;gap:8px;flex-wrap:wrap}
 .btn{border:2px solid var(--ink);background:var(--card);color:var(--ink);padding:5px 12px;cursor:pointer;font:inherit;
   box-shadow:2px 2px 0 rgba(42,38,32,.22)}

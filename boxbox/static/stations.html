@@ -1,5 +1,5 @@
-<!-- 帮手页 (/stations)：挂绳工牌一列 + 查看详情抽屉 + 帮手编辑浮层。
-     浅色主题（米白底、深色字），顶栏仍是共用 topbar.js 的深色；页头行收下「← 办公室」按钮（不压标题）。 -->
+<!-- 帮手页 (/stations)：编程助手一段、帮手一段（上岗 / 没上岗），工牌两列；点工牌开抽屉（在干什么 + 配置 / 项目）。
+     账号（模型平台 + key）在 /accounts 管，帮手这里只挑账号和模型。 -->
 <!doctype html>
 <html lang="zh-CN">
 <head>
@@ -13,37 +13,64 @@
 <link rel="stylesheet" href="/static/pixelpage.css">
 <script src="/static/i18n.js"></script>
 <script src="/static/i18n-stations.js"></script>
+<script src="/static/i18n-accounts.js"></script>
 <script src="/static/util.js"></script>
 <script src="/static/topbar.js" defer></script>
-<script src="/static/providers.js"></script>
+<script src="/static/acct-dialog.js"></script>
 <script src="/static/cats.js"></script><!-- 画猫代码只有一份：核心从 office/build/cats.js 发 -->
 <style>
-/* 0.6 帮手页：米色卡通外观（「⋯」菜单、工牌一句话状态、改名小窗、抽屉顶上「此刻在干什么」）。
-   共用外观在 pixelpage.css，这里只管这一页自己的排版。 */
+/* 共用外观在 pixelpage.css，这里只管这一页自己的排版。 */
 .px-page .mbtn{background:#fbf3e1;color:#2b1d12;border:2px solid #2b1d12;border-radius:0;
   box-shadow:2px 2px 0 rgba(0,0,0,.3)}
 .px-page .mbtn:hover:not(:disabled){background:#efe2c9;color:#2b1d12;box-shadow:3px 3px 0 rgba(0,0,0,.3)}
 .px-page .mbtn.danger{color:#b3402f}
-.menu{position:relative}
 .menu-pop{position:fixed;z-index:95;background:#fbf3e1;border:2px solid #2b1d12;box-shadow:3px 3px 0 rgba(0,0,0,.3);
-  display:flex;flex-direction:column;min-width:168px;padding:4px}
-.menu-pop .mbtn,.menu-pop a.mbtn{border:0;box-shadow:none;background:transparent;width:100%;text-align:left;
-  padding:6px 10px;text-decoration:none}
+  display:flex;flex-direction:column;min-width:150px;padding:4px}
+.menu-pop .mbtn{border:0;box-shadow:none;background:transparent;width:100%;text-align:left;padding:6px 10px}
 .menu-pop .mbtn:hover{background:#6b4a2f;color:#fff8e7}
-.badge .dots{position:absolute;top:6px;right:8px;z-index:3;padding:1px 9px;line-height:1.3;font-size:14px}
-.badge .btop{padding-right:44px}
+.wrap{max-width:880px}
+.sec-h{display:flex;align-items:center;justify-content:space-between;margin:26px 0 10px}
+.sec-h h2{font-size:15px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+@media (max-width:700px){.grid2{grid-template-columns:1fr}}
+.grid2 .badge{margin-bottom:0}
+.grid2 .rope{max-width:200px;height:16px}
+.grid2 .bbody{padding:10px 12px;gap:12px}
+.grid2 .avatar{width:58px;height:58px}
+.grid2 .bname{font-size:15px;margin:0 0 2px;padding-right:30px}
+.badge .dots{position:absolute;top:3px;right:6px;z-index:3;padding:0 8px;line-height:1.35;font-size:13px}
 .bline.st{color:var(--ink);font-size:12.5px;margin:0}
-#renameDlg .box input{width:100%;margin:10px 0 0;padding:6px 9px;border:2px solid #2b1d12;background:#fff;
-  color:#2b1d12;font:inherit;border-radius:0}
-#renameDlg .msg{margin:8px 0 0}
+.proj{font-size:12.5px;margin:0;color:var(--ink);word-break:break-all}
+.proj code,.dsec code{background:var(--code);padding:0 4px}
+.badge.off .bcard{opacity:.55}
+.dlg .box{width:min(480px,94vw);max-width:none}
+.dlg .f{margin-top:10px}
+.dlg .box input[type=text],.dlg .box select{width:100%}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.chips button{border:1px solid var(--line);background:var(--panel);font:inherit;font-size:12px;padding:2px 8px;cursor:pointer}
+.seg{display:inline-flex;border:2px solid #2b1d12;margin-top:4px}
+.seg button{border:0;background:#fbf3e1;padding:4px 12px;font:inherit;cursor:pointer}
+.seg button.on{background:#6b4a2f;color:#fff8e7}
+#renameDlg .box input{width:100%;margin:10px 0 0}
 .now-line{margin:0 0 6px;font-size:13.5px}
 .acts{list-style:none;margin:0;padding:0;font-size:12.5px}
 .acts li{padding:3px 0;border-bottom:1px dashed var(--line)}
 .acts li:last-child{border-bottom:0}
 .acts .ts{color:var(--dim);font-family:ui-monospace,Consolas,monospace;font-size:11.5px;margin-right:6px}
-details.adv{border-bottom:1px dashed var(--line)}
-details.adv > summary{cursor:pointer;padding:10px 16px;font-size:13px;background:#efe2c9}
-details.adv > summary:hover{background:#e7d8ba}
+.dhead .avatar{cursor:pointer}
+.dhead h2{cursor:pointer}
+.rules{list-style:none;margin:0;padding:0;font-size:13px}
+.rules li{display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-bottom:1px dashed var(--line)}
+.rules li span{flex:1;word-break:break-all}
+.rules .x{border:0;background:none;color:var(--dim);cursor:pointer;font:inherit}
+.addrow{display:flex;gap:8px;margin-top:8px}
+.addrow input{flex:1;min-width:0}
+.guess{margin-top:6px;font-size:12.5px;color:var(--dim);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.dfoot{display:flex;gap:8px;flex-wrap:wrap;padding:12px 16px}
+.dfoot .sp{flex:1}
+details.more summary{cursor:pointer;color:var(--dim);font-size:12.5px;margin-top:8px}
+.pill{display:inline-block;padding:0 7px;font-size:11.5px;border:1px solid currentColor}
+.pill.amber{color:var(--amber)}
 </style>
 </head>
 <body class="px-page">
@@ -51,94 +78,72 @@ details.adv > summary:hover{background:#e7d8ba}
 <div class="wrap">
 
   <div class="pagehead">
-    <div class="head-l">
-      <span class="backhome" id="backhome"></span><!-- topbar.js 的「← 办公室」搬到这里，不压标题 -->
-      <div>
-        <h1 data-i18n="st.h1">帮手</h1>
-        <p class="sub" id="head-count">编程助手 0 · 帮手 0/6</p>
-      </div>
-    </div>
+    <div class="head-l"><div>
+      <h1 data-i18n="st.h1">帮手</h1>
+      <p class="sub" id="head-count">上岗 0/6</p>
+    </div></div>
     <div class="headbtns">
-      <button class="btn" id="btn-new" type="button" data-i18n="st.addHelper" data-i18n-title="st.recruitTitle">＋ 加一个帮手</button>
-      <div class="menu">
-        <button class="btn" id="btn-more" type="button" aria-haspopup="true" aria-expanded="false" data-i18n-title="st.more">⋯</button>
-        <div class="menu-pop" id="head-menu" hidden>
-          <button class="mbtn" id="reload" type="button" data-i18n="st.reload">重新读取</button>
-          <button class="mbtn" id="btn-add-leader" type="button" data-i18n="st.addLeader" data-i18n-title="st.addLeaderTitle">再加一个编程助手</button>
-        </div>
-      </div>
+      <button class="btn" id="btn-new" type="button" data-i18n="st.addHelper">＋ 加一个帮手</button>
     </div>
   </div>
 
   <div class="msg fail" id="table-msg" hidden></div>
 
-  <div class="col" id="badges"><div class="empty" data-i18n="st.loading">正在读取…</div></div>
+  <div class="sec-h"><h2 data-i18n="st.leadersTitle">编程助手</h2>
+    <button class="btn" id="btn-add-leader" type="button" data-i18n="st.addLeader">＋ 加一个编程助手</button></div>
+  <div class="grid2" id="leaders"></div>
 
-  <div class="lonely" id="lonely" hidden>
-    <span data-i18n="st.lonely">办公室有点冷清，去加个帮手吧</span>
-    <button class="btn pri" id="btn-lonely" data-i18n="st.goRecruit">去招募</button>
-  </div>
+  <div class="sec-h"><h2 data-i18n="st.membersTitle">帮手</h2></div>
+  <div class="grid2" id="badges"><div class="empty" data-i18n="st.loading">正在读取…</div></div>
 
-  <p class="foot" data-i18n="st.foot">帮手最多 6 个（A 到 F 位）。删掉正在干活的帮手会中断它手上的任务，删之前会先问你。同一个模型平台想同时多跑几个任务，就多加几个帮手，或者用工牌上的「⋯」复制一个。参数和自检在「设置」。</p>
+  <div class="sec-h" id="off-h" hidden><h2 data-i18n="st.offTitle">没上岗</h2></div>
+  <div class="grid2" id="offBadges"></div>
 </div>
 
-<!-- 帮手编辑浮层：新增 / 编辑帮手（Pi 部分从模型平台清单选型，选择器和上岗那套复用） -->
-<div class="modal" id="formBox" hidden>
-  <div class="mbox">
-    <div class="mhead"><h2 id="formTitle" data-i18n="st.formNew">新增 / 编辑帮手</h2>
-      <button class="mx" id="btn-x" type="button" data-i18n="st.close">关掉</button></div>
-    <div class="mbody">
-      <div class="grid">
-        <div class="f"><label data-i18n="st.labelId">帮手名</label><input id="f-id" maxlength="24" data-i18n-placeholder="st.phId" placeholder="例如 A"></div>
-        <div class="f" id="f-mode-row"><label data-i18n="st.labelMode">干活方式</label>
-          <select id="f-mode">
-            <option value="pi" data-i18n="st.modePi">用 API key 自动跑</option>
-            <option value="sched" data-i18n="st.modeSched">AI 软件定时来领活</option>
-          </select>
-          <p class="hint" id="f-mode-hint" data-i18n="st.modePiDesc">盒子自己拉起帮手（用的是 Pi），派活就开工。模型平台、密钥、模型在下面填。</p></div>
-        <div class="f" id="f-cwd-row"><label data-i18n="st.labelCwd">工作目录（可不填）</label>
-          <input id="f-cwd" data-i18n-placeholder="st.phCwd" placeholder="不填：任务里指定；都没写用 data\work\帮手名"></div>
-        <div class="f" id="f-enabled-row"><label>&nbsp;</label><div class="chk"><input type="checkbox" id="f-enabled" checked>
-            <span data-i18n="st.enabled">启用这个帮手</span></div></div>
-      </div>
-
-      <!-- 换帮手的样子：单独的小窗（工牌「⋯」里那项「换个样子」，这里只放一个按钮） -->
-      <div class="f" id="f-look-row">
-        <label data-i18n="st.lookTitle">帮手的样子</label>
-        <button class="btn" id="f-look-btn" type="button" data-i18n="st.changeLook">换个样子</button>
-      </div>
-
-      <!-- Pi 那部分的表单在 pi-form.js 里：上岗「加一个帮手」和这里共用一份 -->
-      <div class="sub" id="piBox" hidden>
-        <div id="piForm"></div>
-      </div>
-
-      <div class="sub" id="schedBox" hidden>
-        <h3 data-i18n="st.schedTitle">AI 软件定时来领活</h3>
-        <div class="grid">
-          <div class="f"><label data-i18n="st.everyMin">间隔分钟</label><input id="s-every" type="number" min="5" value="30"></div>
-        </div>
-        <p class="hint" id="sched-hint" data-i18n="st.schedHint">你的 AI 软件每隔这么多分钟开一个新会话来领活。指南在任务页点这个帮手。</p>
-      </div>
-
-      <div class="errs" id="errs"></div>
-      <div style="margin-top:12px;display:flex;gap:8px">
-        <button class="btn pri" id="btn-save" data-i18n="st.save">保存</button>
-        <button class="btn" id="btn-cancel" data-i18n="st.cancel">取消</button>
-        <span class="msg" id="form-msg" hidden></span>
-      </div>
+<!-- 加一个帮手：只挑账号、模型，名字给个默认的 -->
+<div class="dlg" id="newDlg" hidden>
+  <div class="box">
+    <h3 data-i18n="st.addHelperTitle">加一个帮手</h3>
+    <div class="f"><label for="n-acct" data-i18n="st.acct">用哪个账号</label><select id="n-acct"></select>
+      <p class="hint"><a href="/accounts#add" id="n-add-acct" data-i18n="st.addAcct">＋ 加一个账号</a></p></div>
+    <div class="f"><label for="n-model" data-i18n="st.model">模型</label><select id="n-model"></select></div>
+    <div class="f"><label for="n-id" data-i18n="st.labelId">名字</label><input id="n-id" type="text" maxlength="24"></div>
+    <p class="msg fail" id="n-msg" hidden></p>
+    <div class="btns">
+      <button class="btn" id="n-cancel" type="button" data-i18n="st.cancel">取消</button>
+      <button class="btn pri" id="n-ok" type="button" data-i18n="st.addOk">加好</button>
     </div>
   </div>
 </div>
 
-<!-- 换个样子的小窗：工牌「⋯」里那项，改完单独存 -->
-<div class="dlg" id="lookDlg" hidden>
+<!-- 加一个编程助手：名字、管哪个项目、用哪个编程软件 -->
+<div class="dlg" id="leaderDlg" hidden>
   <div class="box">
+    <h3 data-i18n="st.addLeaderTitle">加一个编程助手</h3>
+    <div class="f"><label for="l-id" data-i18n="st.labelId">名字</label><input id="l-id" type="text" maxlength="24"></div>
+    <div class="f"><label for="l-folder" data-i18n="st.leaderFolder">管哪个项目</label>
+      <input id="l-folder" type="text" data-i18n-placeholder="st.leaderFolderPh" placeholder="项目文件夹">
+      <div class="chips" id="l-chips"></div></div>
+    <div class="f"><label data-i18n="st.leaderApp">用哪个编程软件</label>
+      <div class="seg" id="l-app"><button type="button" data-app="cursor" class="on">Cursor</button>
+        <button type="button" data-app="claude-code">Claude Code</button><button type="button" data-app="codex">Codex</button></div></div>
+    <p class="hint" id="l-move" hidden></p>
+    <p class="msg fail" id="l-msg" hidden></p>
+    <div class="btns">
+      <button class="btn" id="l-cancel" type="button" data-i18n="st.cancel">取消</button>
+      <button class="btn pri" id="l-ok" type="button" data-i18n="st.addLeaderOk">建好，下一步装进编程软件</button>
+    </div>
+  </div>
+</div>
+
+<!-- 换个样子的小窗 -->
+<div class="dlg" id="lookDlg" hidden>
+  <div class="box" style="width:min(620px,94vw)">
     <h3 data-i18n="st.lookTitle">帮手的样子</h3>
     <div class="lookrow">
       <button class="btn larrow" id="lk-prev" type="button" data-i18n-title="st.prevCat">◀</button>
       <div class="lkbox"><canvas id="lk-cat" width="96" height="96"></canvas>
-        <div class="lkcnt" id="lk-cnt">8 款里选 · -/8</div></div>
+        <div class="lkcnt" id="lk-cnt">-/8</div></div>
       <button class="btn larrow" id="lk-next" type="button" data-i18n-title="st.nextCat">▶</button>
       <div class="lkacc">
         <div class="f"><label data-i18n="st.labelHead">帽子</label><select id="lk-head"><option value="" data-i18n="st.none">无</option></select></div>
@@ -148,7 +153,6 @@ details.adv > summary:hover{background:#e7d8ba}
         <div class="f"><label data-i18n="st.labelBody">身体</label><select id="lk-body"><option value="" data-i18n="st.none">无</option></select></div>
       </div>
     </div>
-    <p class="hint" id="lk-hint" data-i18n="st.lookHint">王冠是编程助手的，不用选，保存时自动戴上。</p>
     <div class="btns">
       <button class="btn" id="lk-cancel" type="button" data-i18n="st.cancel">取消</button>
       <button class="btn pri" id="lk-save" type="button" data-i18n="st.lookSave">存下</button>
@@ -156,11 +160,11 @@ details.adv > summary:hover{background:#e7d8ba}
   </div>
 </div>
 
-<!-- 改名的小窗：只一个输入框 -->
+<!-- 改名的小窗 -->
 <div class="dlg" id="renameDlg" hidden>
   <div class="box">
     <h3 data-i18n="st.renameTitle">改名字</h3>
-    <input id="rename-input" type="text" maxlength="24" data-i18n-placeholder="st.renamePh" placeholder="给这只帮手起个名字">
+    <input id="rename-input" type="text" maxlength="24">
     <p class="msg fail" id="rename-msg" hidden></p>
     <div class="btns">
       <button class="btn" id="rename-cancel" data-i18n="st.cancel">取消</button>
@@ -169,10 +173,22 @@ details.adv > summary:hover{background:#e7d8ba}
   </div>
 </div>
 
-<!-- 删除确认框（页面内，像素风） -->
+<!-- 下岗时它手上有活：做完再下 / 现在停 -->
+<div class="dlg" id="dutyDlg" hidden>
+  <div class="box">
+    <p id="duty-text"></p>
+    <div class="btns">
+      <button class="btn" id="duty-cancel" data-i18n="st.cancel">取消</button>
+      <button class="btn" id="duty-after" data-i18n="st.dutyAfter">做完再下</button>
+      <button class="btn danger" id="duty-now" data-i18n="st.dutyNow">现在停</button>
+    </div>
+  </div>
+</div>
+
+<!-- 删除确认框 -->
 <div class="dlg" id="delDlg" hidden>
   <div class="box">
-    <h3 data-i18n="st.delTitle2">删掉帮手</h3>
+    <h3 id="del-title" data-i18n="st.delTitle2">删掉帮手</h3>
     <p id="del-text"></p>
     <div class="btns">
       <button class="btn" id="del-no" data-i18n="st.cancel">取消</button>
@@ -181,26 +197,22 @@ details.adv > summary:hover{background:#e7d8ba}
   </div>
 </div>
 
-<!-- 查看详情抽屉（只读；改东西走「修改配置」） -->
+<!-- 抽屉：点工牌打开。帮手：在干什么 + 账号和模型；编程助手：管的项目、规矩、测试命令、连接 -->
 <div class="drawer-back" id="drawerBack" hidden></div>
 <aside class="drawer" id="drawer" hidden>
   <div class="dhead">
-    <canvas class="avatar" id="d-cat" width="32" height="32"></canvas>
-    <div class="dt"><h2 id="d-name">–</h2><p id="d-sub">–</p></div>
+    <canvas class="avatar" id="d-cat" width="32" height="32" data-i18n-title="st.changeLook"></canvas>
+    <div class="dt"><h2 id="d-name" data-i18n-title="st.rename">–</h2><p id="d-sub">–</p></div>
     <span class="sp"></span>
     <button class="btn" id="d-close" type="button" data-i18n="st.close">关掉</button>
   </div>
-  <div id="d-body"><div class="dsec"><p class="hint" data-i18n="st.drawerLoading">正在读详情…</p></div></div>
-  <div class="dnote">
-    <span data-i18n="st.drawerNote">抽屉只看不动手，要改配置点右边。</span>
-    <button class="btn" id="d-edit" type="button" data-i18n="st.editCfg" data-i18n-title="st.editCfgTitle">修改配置</button>
-  </div>
+  <div id="d-body"></div>
+  <div class="dfoot" id="d-foot"></div>
 </aside>
 
-<script src="/static/pi-form.js"></script>
 <script src="/static/stations.js"></script>
-<script src="/static/stations-add-leader.js"></script>
 <script src="/static/stations-shared.js"></script>
 <script src="/static/stations-drawer.js"></script>
+<script src="/static/stations-add-leader.js"></script>
 </body>
 </html>

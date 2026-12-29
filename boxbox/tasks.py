@@ -9,10 +9,22 @@ import shutil
 import string
 
 from . import config, i18n
+from .dispatcher_const import IFACE_WHY, INTERRUPT_KIND, NET_RETRY_KEY, QUEUE_FRONT, RESUME_AT, RESUME_SESSION, WAIT_REASON_KEY
 
 TASK_ID_RE = re.compile(config.TASK_ID_RE)
 KINDS = ("code", "doc", "data", "run", "review")
 REVIEW_MODES = ("leader", "user", "none")
+#: 卡上 allow 只能写这几个值：要帮手 push / 开 PR 得首领在卡上写明
+ALLOW_VALUES = ("push", "pr")
+#: 首领（编程助手）能写在卡上的字段：照 mcp_stdio 里 assign 的 schema
+CARD_FIELDS = ("title", "goal", "cwd", "inputs", "expected_output", "acceptance", "files", "allow", "no_test")
+#: 盒子自己往卡里写的内部字段：不能当不认识拦掉，否则重派、续跑会坏
+INTERNAL_FIELDS = frozenset({
+    "id", "assignee", "state", "round", "returned_reason", "created_by", "dispatcher", "created_at",
+    "parent", "on_accept", "ponytail", "search_tools", "member_feedback", "repo_map", "resume_note",
+    "worktree_by_box", "worktree_branch", "project_id", WAIT_REASON_KEY, QUEUE_FRONT, NET_RETRY_KEY, RESUME_SESSION, RESUME_AT,
+    IFACE_WHY, INTERRUPT_KIND,
+})
 
 # state -> {event: next_state}。只管首领和帮手手动推状态的两条路（report / resolve）能不能走，
 # 不是完整状态机：别处改状态都直接写库、不查这张表（比如猫歇着把在跑的卡放回 queued）。
@@ -46,6 +58,11 @@ def validate_card(card: dict, lang: str | None = None) -> list[str]:
     errs = []
     if not isinstance(card, dict):
         return [i18n.t("card.not_object", lg)]
+    unknown = [str(k) for k in card if k not in CARD_FIELDS and k not in INTERNAL_FIELDS]
+    if unknown:
+        errs.append(i18n.t("card.unknown_fields", lg,
+                           unknown=i18n.t("card.list_sep", lg).join(sorted(unknown)),
+                           fields=i18n.t("card.list_sep", lg).join(CARD_FIELDS)))
     if not str(card.get("goal") or "").strip():
         errs.append(i18n.t("card.goal_empty", lg))
     inputs = card.get("inputs")
@@ -73,6 +90,17 @@ def validate_card(card: dict, lang: str | None = None) -> list[str]:
         f = card["files"]
         if not isinstance(f, list) or not all(isinstance(x, str) and x.strip() for x in f):
             errs.append(i18n.t("card.files", lg))
+    if card.get("allow") is not None:       # 可选：允许帮手做哪几件危险的事（push / 开 PR）
+        a = card["allow"]
+        if not isinstance(a, list) or not all(isinstance(x, str) and x.strip() for x in a):
+            errs.append(i18n.t("card.allow_type", lg))
+        else:
+            bad = [x for x in a if x.strip() not in ALLOW_VALUES]
+            if bad:
+                errs.append(i18n.t("card.allow_bad", lg, list=i18n.t("card.list_sep", lg).join(ALLOW_VALUES),
+                                   bad=i18n.t("card.list_sep", lg).join(bad)))
+    if card.get("no_test") is not None and not isinstance(card["no_test"], str):
+        errs.append(i18n.t("card.no_test_type", lg))
     return errs
 
 
@@ -83,6 +111,16 @@ def normalize_title(card: dict) -> str:
 
 def card_dir(task_id: str) -> pathlib.Path:
     return config.DATA / "tasks" / task_id
+
+
+def guard_log_path(task_id: str, run_id: str) -> pathlib.Path:
+    """这一轮命令护栏的记录文件：被拦下的命令一行一条，收尾时读它。"""
+    return card_dir(task_id) / ("guard-%s.log" % run_id)
+
+
+def stopped_path(task_id: str, run_id: str) -> pathlib.Path:
+    """这一轮被编程助手叫停过的命令：一条一行，护栏照着拦。"""
+    return card_dir(task_id) / ("stopped-%s.txt" % run_id)
 
 
 def write_card(task_id: str, card: dict) -> pathlib.Path:

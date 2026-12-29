@@ -26,7 +26,7 @@
   }
   function cost(row) {
     if (row && row.price === "plan") { return T("bd.eff.plan"); }
-    if (!row || row.price !== "money" || row.cost_est == null) { return T("bd.cost.none"); }
+    if (!row || row.price !== "money" || row.cost_est == null || !row.cost_est) { return T("bd.cost.none"); }
     return "$" + Number(row.cost_est).toFixed(2);
   }
   function when(iso) {

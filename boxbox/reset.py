@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """重置所有：把核心恢复成刚装好的样子。
 
-删掉：全部工位、设置（含上岗进度）、secrets.json 里的 API key、数据库里所有表的数据、
+删掉：全部工位、设置（含上岗进度）、secrets.json 里的 API key 和模型平台账号、数据库里所有表的数据、
 data/logs、data/tasks、data/sessions、data/pi。
 保留：data/work（用户的产出）、boxbox.db 文件本身（用 DELETE 清表，不然 Windows 上删不动）。
 
@@ -47,7 +47,7 @@ def _clear_stations_settings() -> None:
 
 
 def _clear_secrets() -> None:
-    for name in ("secrets.json", "README-secrets.txt"):
+    for name in ("secrets.json", "README-secrets.txt", "accounts.json"):
         try:
             (config.DATA / name).unlink(missing_ok=True)
         except OSError:

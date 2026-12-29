@@ -133,7 +133,7 @@ def _backup(store, src_path: pathlib.Path) -> None:
 def _copy_side(data: pathlib.Path, port) -> None:
     """库以外的文件：设置（端口留新版的）、工位、密钥、模板、每张卡的小文件。"""
     _copy_settings(data, port)
-    for name in ("stations.json", "secrets.json"):
+    for name in ("stations.json", "secrets.json", "accounts.json"):
         src = data / name
         if src.is_file():
             shutil.copyfile(src, config.DATA / name)

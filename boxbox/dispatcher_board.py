@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import datetime as _dt
 
-from . import config, i18n, mcp_client, pi_config, stall, tasks, tmpdir
+from . import config, i18n, mcp_client, pi_config, project_test, projects, stall, tasks, tmpdir
 from .dispatcher_const import REST_REASONS, WAIT_BUSY, WAIT_LEGACY, WAIT_NETWORK, WAIT_REASON_KEY, WAIT_REST
-from .dispatcher_util import _every_min, _mins_since
+from .dispatcher_finish import leader_link
+from .dispatcher_util import _every_min, _hhmm, _mins_since
 from .store import now_iso
 
 _NUDGE_CARDS = 5
@@ -206,6 +207,8 @@ class BoardMixin:
             open_runs.setdefault(str(r.get("station") or ""), r)
         rows = []
         for st in config.stations():
+            if st.get("role") != "leader" and not st.get("enabled", True):
+                continue          # 没上岗的帮手不占工位，也不上看板（首领只看到上岗的）
             ss = states.get(st["id"], {})
             life = lifetimes.get(st["id"]) or {}
             mine = open_by_station.get(st["id"], [])
@@ -220,9 +223,7 @@ class BoardMixin:
             running = bool(cur) or st["id"] in alive        # 进程还在跑 = 在跑
             lg = self.lang()
             if scheduled:
-                if not st.get("enabled", True):
-                    word, code = i18n.t("board.word.off", lg), "off"
-                elif not last_sched:
+                if not last_sched:
                     word, code = i18n.t("board.word.wait_sched", lg), "wait_sched"
                 elif late:
                     word, code = i18n.t("board.word.sched_late", lg), "sched_late"
@@ -232,12 +233,7 @@ class BoardMixin:
                     # 定时任务至少来过一回；可能有卡在排队
                     word, code = i18n.t("board.word.on_duty_sched", lg), "on_duty_sched"
             else:
-                if not st.get("enabled", True):
-                    # 已停用：只有用户手动关掉才是这个，不自动恢复；名下有排队的卡写清楚
-                    word = i18n.t("board.word.off_queue", lg, n=queued_n) if queued_n \
-                        else i18n.t("board.word.off", lg)
-                    code = "off_queue" if queued_n else "off"
-                elif rest:
+                if rest:
                     # 歇着：额度用完，预计 01:54 回来
                     word, code = self.rest_word(rest, lg), "rest"
                 elif running:
@@ -249,14 +245,14 @@ class BoardMixin:
                 if code == "on_duty" and not ss.get("first_seen"):
                     # 首领从没来报到过，别说它「在岗」；工牌 / 详情 / 办公室都用这个词
                     word, code = i18n.t("board.word.not_connected", lg), "not_connected"
-                if running and queued_n and st.get("enabled", True):
+                if running and queued_n:
                     word, code = self._work_word(lg, str((cur or {}).get("dispatcher") or ""), queued_n)
                 if code in ("running", "running_queue"):
                     hit = stall.board_word(open_runs.get(st["id"]), lg)
                     if hit:
                         word, code = hit
             if (st.get("role") != "leader" and self.config_of(st["id"])
-                    and code not in ("running", "running_queue", "off", "off_queue", "stuck")):
+                    and code not in ("running", "running_queue", "stuck")):
                 # 配置错了不会自己好：比「闲」和「歇着」都优先，免得还能被派活
                 word, code = i18n.t("board.word.config", lg), "config"
             minutes = None
@@ -398,6 +394,16 @@ class BoardMixin:
             if left:
                 item["reason"] = left   # 这一轮留言接了两次还没看完：交回时告诉首领
             items.append(item)
+        for row in project_test.waiting(self):   # 在等 / 在跑项目测试的卡：还没到验收那一步
+            t = self.store.get_task(row["task_id"])
+            if t is None or t["state"] != "delivered" or not _keep(t):
+                continue
+            key = "todo.project_test.run" if row["state"] == "running" else "todo.project_test.wait"
+            items.append({"kind": i18n.t("todo.kind.project_test." + row["state"], lg), "kind_code": "project_test",
+                          "who": "leader", "task_id": t["id"], "title": t["title"],
+                          "dispatcher": t.get("dispatcher") or "", "station": t["assignee"],
+                          "reason": i18n.t(key, lg, n=row["minutes"] if row["state"] == "running" else row["ahead"]),
+                          "since": t["updated_at"]})
         for t in self.store.list_tasks(state="blocked"):
             if not _keep(t):
                 continue
@@ -441,8 +447,8 @@ class BoardMixin:
                   for t in self.store.list_tasks(state="queued", limit=100)]
         idle = [b["id"] for b in self.board()
                 if b["role"] == "member" and b["enabled"] and b["word_code"] in ("idle", "on_duty_sched")]
-        order = {"maybe_stuck": 0, "blocked": 0, "reviewing": 1, "returned": 2, "interrupted": 3,
-                 "unstarted": 4, "failed": 5}
+        order = {"maybe_stuck": 0, "blocked": 0, "reviewing": 1, "project_test": 2, "returned": 3, "interrupted": 4,
+                 "unstarted": 5, "failed": 6}
         items.sort(key=lambda x: (0 if x["who"] == "user" else 1, order.get(x["kind_code"], 9), x.get("since") or ""))
         user_n = sum(1 for x in items if x["who"] == "user")
         return {"items": items, "idle_stations": idle, "queued": queued,
@@ -463,7 +469,7 @@ class BoardMixin:
         role = st.get("role", "member")
         lg = self.lang_of(station_id)
         if role == "leader":
-            tools = "get_briefing, get_board, get_todo, get_task, assign, review, resolve, post, wait_for_update"
+            tools = "get_briefing, get_board, get_todo, get_task, assign, review, resolve, post, project, wait_for_update"
         else:
             tools = "get_briefing, get_board, get_task, report"
         self.store.station_touch(station_id, last_seen=seen or now_iso())
@@ -475,11 +481,58 @@ class BoardMixin:
                             cwd=st.get("cwd") or "", report_path="", returned_reason="", round="", tools=tools, board=board_txt,
                             tmp_dir=str(tmpdir.root()))   # 没卡的时候给 tmp 根目录（具体卡目录随卡一起给）
         if role == "leader":
+            text = self._leader_identity(station_id, lg) + "\n" + text
+            rules = self._project_rules_text(station_id, lg)
+            if rules:
+                text += "\n\n" + rules
+            notes = self._leader_notes(station_id, lg)
+            if notes:
+                text += "\n\n" + notes
             hint = self._review_wait_hint(station_id, lg)
             if hint:
                 text += "\n" + hint
         return {"station": station_id, "role": role, "tools": tools.split(", "), "text": text, "board": rows,
                 "todo": self.todo(station_id) if role == "leader" else None}
+    def _leader_identity(self, station_id: str, lg: str) -> str:
+        """简报开头说清「你是谁」，还有别的编程助手连没连上。"""
+        line = i18n.t("brief.who", lg, me=station_id)
+        proj = projects.leader_project(station_id)
+        if proj:
+            line += i18n.t("brief.project", lg, root=proj.get("root") or "")
+        peers = []
+        for st in config.stations():
+            sid = str(st.get("id") or "")
+            if not sid or sid == station_id or (st.get("role") or "member") != "leader":
+                continue
+            if not st.get("enabled", True):
+                continue
+            kind, hours = leader_link(self.store, sid)
+            if kind == "online":
+                state = i18n.t("brief.link.online", lg)
+            elif kind == "never":
+                state = i18n.t("brief.link.never", lg)
+            else:
+                state = i18n.t("brief.link.stale", lg, hours=hours)
+            peers.append(i18n.t("brief.peer", lg, sid=sid, state=state))
+        if peers:
+            line += i18n.t("brief.others", lg, list=i18n.t("list.sep", lg).join(peers))
+        return line
+    def _project_rules_text(self, station_id: str, lg: str) -> str:
+        """绑的项目上的规矩：列出来，首领一眼知道这个项目要守什么。"""
+        proj = projects.leader_project(station_id)
+        rules = list((proj or {}).get("rules") or [])
+        if not rules:
+            return ""
+        lines = "\n".join(i18n.t("brief.rule.item", lg, rule=str(r)) for r in rules)
+        return i18n.t("brief.rules_title", lg) + "\n" + lines
+    def _leader_notes(self, station_id: str, lg: str) -> str:
+        """给这个编程助手的未读留言：列在简报正文后面，列出来就标已读。"""
+        rows = self.store.read_inbox(station_id, mark=True)
+        if not rows:
+            return ""
+        lines = [i18n.t("card.note.src_plain", lg, who=str(r.get("sender") or ""),
+                        time=_hhmm(r.get("at")), text=str(r.get("text") or "")) for r in rows]
+        return i18n.t("brief.notes", lg, n=len(rows)) + "\n" + "\n".join(lines)
     def _review_wait_hint(self, station_id: str, lg: str) -> str:
         """首领确认慢到干活的两倍：瓶颈在首领这边，说一句。"""
         from . import efficiency

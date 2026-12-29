@@ -6,7 +6,8 @@
 <link rel="stylesheet" href="/vendor/tabler/tabler.min.css">
 <link rel="stylesheet" href="/static/pixelwin.css">
 <style>
-/* 首页 = 顶栏 + 整屏办公室（页面不滚动）。动态 / 用量 和昼夜开关都挪进办公室画面里；
+/* 首页 = 顶栏 + 整屏办公室（页面不滚动）。动态面板的入口在办公室画布里；0.7 起画布上只剩「动态」一个按钮，
+   花费面板删了（任务页「花了多少」有同一份），昼夜开关也删了（配色跟电脑时间走）。
    要你处理的事（/api/meta 的 alerts 第 1 级）在办公室顶部的提示条里说。
    配色：底 + 一种品牌红（只用在顶边）+ 三个有含义的状态色（在跑 / 等你 / 失败），其余状态只用文字深浅。 */
 :root,[data-bs-theme=dark]{--bg:#15151e;--bg2:#1c1c27;--line:#262632;--red:#e63946;--txt:#ececf0;--dim:#8a8a97;--dim2:#5e5e6b;
@@ -24,19 +25,24 @@ a{color:inherit}
 .stage{position:relative;flex:1;min-height:200px;margin:8px 12px 12px}
 .office-wrap{position:absolute;inset:0;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#15151e}
 .office-wrap iframe{display:block;width:100%;height:100%;border:0;background:#15151e}
-/* 画布上的两个像素小框：右下角图例、左上角「开始用：三步」。米白底 + 2px 深色描边 + 硬阴影 + 方角 */
+/* 画布上的两个像素小框：右下角图例（收在「?」里）、左上角「开始用：三步」。米白底 + 2px 深色描边 + 硬阴影 + 方角 */
 .pxbox{position:absolute;z-index:6;background:#fbf3e1;border:2px solid #2b1d12;border-radius:0;
  box-shadow:4px 4px 0 rgba(0,0,0,.45);color:#2b1d12;font-size:12.5px;line-height:1.65}
 .pxlegend{right:10px;bottom:10px;padding:5px 9px;display:flex;gap:12px;align-items:center;white-space:nowrap}
 .pxlegend b{font-weight:700}
 .pxlegend .c-you{color:#c0392b}.pxlegend .c-ask{color:#2f6fb5}.pxlegend .c-fail{color:#c0392b}.pxlegend .c-rest{color:#7c7c7c}
+/* 图例的「?」小按钮：点了展开图例，再点收起 */
+.pxlegend-btn{right:10px;bottom:10px;width:26px;height:26px;display:flex;align-items:center;justify-content:center;
+ font-weight:700;font-size:15px;cursor:pointer;padding:0}
+.pxlegend-btn:hover{background:#f3e7c9}
+.pxlegend.open{right:44px}
 .pxsteps{padding:8px 10px;max-width:min(320px,calc(100% - 20px))}
 .pxsteps .ttl{font-weight:700;margin-bottom:3px}
 .pxsteps ul{margin:0;padding:0;list-style:none}
 .pxsteps li{margin:2px 0}
 .pxsteps .mk{display:inline-block;width:14px;font-weight:700}
 .pxsteps .note{color:#6b4a2f;font-size:11.5px;margin-left:4px}
-/* 面板浮窗：入口在办公室画布里（动态 / 用量按钮），浮窗右上角是 ×。停靠条那行的样式已删。 */
+/* 面板浮窗：入口在办公室画布里（动态按钮），浮窗右上角是 ×。停靠条那行的样式已删。 */
 /* 小浮窗：从停靠条的按钮下方弹出。像素风 = 方角 + 2px 深色描边 + 硬阴影；打开时 120ms 里从 0.9 倍缩放 + 上移 2px 弹出
    开关记在浏览器里；DOM 不重建，轮询只换里面的内容 */
 .pnl{position:fixed;left:0;top:0;z-index:40;width:min(560px,calc(100vw - 24px));max-height:min(74vh,660px);
@@ -63,18 +69,6 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
 .ev{display:grid;grid-template-columns:46px 78px minmax(0,1fr);gap:0 12px;align-items:baseline;padding:8px;border-bottom:1px solid var(--line);font-size:13px}
 .ev .t{color:var(--dim);font-variant-numeric:tabular-nums}
 .ev .who{color:var(--dim)}
-/* 表格 */
-.table{--tblr-table-bg:transparent;color:var(--txt);font-size:13px}
-.table th{color:var(--dim);font-weight:400;font-size:12px;border-color:var(--line)!important;white-space:nowrap}
-.th-note{display:block;font-weight:400;font-size:11px;color:var(--dim2);text-transform:none}
-.qbar{display:inline-block;width:26px;height:8px;border:1px solid var(--line);background:var(--bg2);margin-right:4px;vertical-align:middle;border-radius:0}
-.qbar i{display:block;height:100%;background:#4f8cc8}
-.qbar.red i{background:var(--red)}
-.qerr{color:var(--dim);font-size:12px}
-.table td{border-color:var(--line)!important}
-.tk th,.tk td{text-align:right}.tk th:first-child,.tk td:first-child{text-align:left}
-.kv th{width:88px;color:var(--dim);font-weight:400;white-space:nowrap}
-.kv td,.kv th{padding:4px 8px 4px 0;border:0!important;vertical-align:top}
 /* 自检项 */
 .chk{padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
 .chk .lb{font-weight:600;color:#fff}
@@ -92,8 +86,13 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
 .offcanvas.show{visibility:visible;transform:none}.offcanvas-backdrop.show{opacity:.55}
 #drawer pre{white-space:pre-wrap;font-size:12px;max-height:300px;overflow:auto;
  background:#111118;color:#e6e6ea;padding:12px;border-radius:3px;border:1px solid var(--line)}
-#drawer h4{font-size:13.5px;font-weight:600;color:#fff;margin:18px 0 6px}
-#drawer ol{margin:0;padding-left:20px;font-size:13px;line-height:1.7}
+/* 「怎么派活」抽屉：旧接法小标签 + 收起的贴话 */
+.sum-old{margin:0 0 10px;font-size:13px}
+.sum-tag{display:inline-block;background:#f3e7c9;color:#2b1d12;border:1px solid #2b1d12;padding:0 6px;
+ font-size:11.5px;margin-right:6px}
+.sum-more{margin-top:12px}
+.sum-more summary{cursor:pointer;color:var(--dim)}
+.sum-more summary:hover{color:#fff}
 .hint{color:var(--s-you);font-size:12.5px}
 /* 窄屏（手机）：顶栏换行；浮窗铺满屏幕宽度 */
 @media (max-width:820px){
@@ -104,14 +103,13 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
 #bx-resume.on{display:block}
 </style><script src="/static/i18n.js"></script>
 <script src="/static/i18n-home.js"></script>
-<script src="/static/i18n-stations.js"></script><!-- 共用的 Pi 配置表的词条在 i18n-stations.js 的 pf.* 里 -->
+<script src="/static/i18n-accounts.js"></script><!-- 上岗「加一个账号」的小窗词条 -->
 <script src="/static/util.js"></script>
 <script src="/static/topbar.js" defer></script>
 <!-- 上岗脚本：画猫代码（/static/cats.js 就是 office/build/cats.js）+ 服务商清单 + 上岗流程
      （像素窗口，按公共底座 / 首领 / 打工猫 / 编排拆四个文件，flow 依赖前面几个） -->
 <script src="/static/cats.js"></script>
-<script src="/static/providers.js"></script>
-<script src="/static/pi-form.js"></script><!-- 共用的 Pi 配置表：上岗「加一个帮手」和帮手页「修改配置」用同一份 -->
+<script src="/static/acct-dialog.js"></script>
 <script src="/static/onboard-common.js"></script>
 <script src="/static/onboard-leader.js"></script>
 <script src="/static/onboard-member.js"></script>
@@ -119,13 +117,14 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
 
 <header id="bx-top"></header>
 
-<!-- 顶栏下面直接是办公室画面：动态 / 用量 和昼夜开关的入口都在画布里（实体按钮，点它开同名面板）。 -->
+<!-- 顶栏下面直接是办公室画面：动态面板的入口在画布里（实体按钮，点它开动态面板）。 -->
 
 <div class="stage" id="stage">
   <div class="office-wrap" id="office-wrap">
     <iframe id="office-frame" title="办公室视图" data-i18n-title="home.officeTitle"></iframe>
-    <!-- 画布右下角的图例：符号配一句话，颜色跟画布里一样 -->
-    <div class="pxbox pxlegend" id="bx-legend">
+    <!-- 画布右下角的图例：收在「?」小按钮里，点了展开，再点收起 -->
+    <button type="button" class="pxbox pxlegend-btn" id="bx-legend-btn" data-i18n-title="home.legendBtn">?</button>
+    <div class="pxbox pxlegend" id="bx-legend" hidden>
       <span><b class="c-you">!</b> <span data-i18n="home.legend.you"></span></span>
       <span><b class="c-ask">?</b> <span data-i18n="home.legend.ask"></span></span>
       <span><b class="c-fail">×</b> <span data-i18n="home.legend.fail"></span></span>
@@ -165,14 +164,7 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
       <span class="sp"><button type="button" class="more" id="tl-more" style="padding:0" data-i18n="home.allCount0">全部 0 条</button></span>
     </div>
     <div id="tl"><div class="empty" data-i18n="home.readingFeed">正在读动态…</div></div>
-    <div class="foot" data-i18n="home.feedFoot">每 5 秒看一次帮手，每 15 秒看一次动态和用量。</div>
-  </aside>
-
-  <aside class="pnl" id="pnl-tok"><button class="pnl-x" type="button" data-p="tok" title="收起" data-i18n-title="home.collapse">×</button>
-    <div class="ph"><h2 class="sec" data-i18n="home.panel.usage">用量</h2>
-      <span class="n" data-i18n="home.usageNote">按每次运行实测的用量记；量不到用量的写「不计」</span></div>
-    <div id="tok"><div class="empty" data-i18n="home.readingUsage">正在读用量…</div></div>
-    <div class="foot" id="tok-foot"></div>
+    <div class="foot" data-i18n="home.feedFoot">每 5 秒看一次帮手，每 15 秒看一次动态。</div>
   </aside>
 
   <aside class="pnl" id="pnl-conn"><button class="pnl-x" type="button" data-p="conn" title="收起" data-i18n-title="home.collapse">×</button>
@@ -219,12 +211,7 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
   var esc = window.BXu.esc;
   var fmtNum = window.BXu.fmtNum;
   var hm = window.BXu.hm;
-  var when = window.BXu.when;
 
-  /* 文案：只说人话。运行方式这些内部词翻成中文，主文案里不露英文状态词。 */
-  var RUNNER_WORD = { manual: "home.runnerManual", once: "home.runnerOnce", scheduled: "home.runnerScheduled" };
-  function runnerWord(r) { return t(RUNNER_WORD[r] || (r ? "home.runnerCustom" : "home.runnerNone")); }
-  function roleWord(r) { return t(r === "leader" ? "home.roleLeader" : "home.roleMember"); }
   /* 客户端显示名：首领那行显示「真正连上来的那一家」，名字表在 util.js 里 */
   function clientLabel(c) {
     return window.BXu.clientLabel(c, { other: t("home.clientOther"), otherDirect: t("home.clientOtherDirect") });
@@ -247,33 +234,17 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
     var top = EV.length ? Math.max.apply(null, EV.map(function (e) { return e.id || 0; })) : 0;
     if (top > tlSeen()) { try { localStorage.setItem(TL_SEEN_KEY, String(top)); } catch (e) { } }
   }
-  /* 未读数（动态 / 用量）报给画布 → 画布上那两个按钮右上角画红点 + 数字。
-     动态 = 需要我处理、还没看过的条数；用量 = 上次看过以后又跑了新的工位数。 */
-  var TOK_SEEN_KEY = "bx-tok-seen";
-  function tokSeen() { try { return JSON.parse(localStorage.getItem(TOK_SEEN_KEY) || "null"); } catch (e) { return null; } }
-  function tokMarkSeen() {
-    var m = {};
-    ((S.tokens && S.tokens.stations) || []).forEach(function (r) { m[r.station] = r.runs || 0; });
-    try { localStorage.setItem(TOK_SEEN_KEY, JSON.stringify(m)); } catch (e) { }
-  }
-  function tokUnread() {
-    var seen = tokSeen(); if (!seen) return 0;
-    var n = 0;
-    ((S.tokens && S.tokens.stations) || []).forEach(function (r) {
-      var s = seen[r.station];
-      if (s == null || (r.runs || 0) > s) n++;
-    });
-    return n;
-  }
+  /* 未读数（动态）报给画布 → 画布上那个按钮右上角画红点。
+     动态 = 需要我处理、还没看过的条数。 */
   function feedUnread() { var seen = tlSeen(); return mineEvs().filter(function (e) { return (e.id || 0) > seen; }).length; }
   function pushUnread() {
     var f = $("#office-frame"); if (!f || !f.contentWindow) return;
-    try { f.contentWindow.postMessage({ type: "bx-unread", feed: feedUnread(), usage: tokUnread() }, "*"); } catch (e) { }
+    try { f.contentWindow.postMessage({ type: "bx-unread", feed: feedUnread() }, "*"); } catch (e) { }
   }
   var officeFrame = $("#office-frame");
   if (officeFrame) officeFrame.addEventListener("load", function () { pushUnread(); });
 
-  var S = { meta: null, stations: [], tokens: null, doctor: null, onlyMe: false,
+  var S = { meta: null, stations: [], doctor: null, onlyMe: false,
             onboardDone: false, leaderConnected: false, stepStations: [], stepTask: false };
   var TL_N = 12;
   var EV = [];
@@ -316,48 +287,6 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
       (list.length ? list.map(evHtml).join("") : '<div class="empty">' + esc(t("home.drawerEmpty")) + "</div>"));
   };
 
-  /* ---------- 实测 token ---------- */
-  function costEst(v) { return v == null ? t("home.noPriceValue") : "$" + v.toFixed(2); }
-  function quotaCell(q) {
-    if (!q) { return ""; }
-    if (!q.ok) { return '<span class="qerr">' + esc(q.error_kind || t("home.queryFail")) + "</span>"; }
-    var names = { h5: t("home.quota5h"), week: t("home.quotaWeek"), month: t("home.quotaMonth") };
-    return ["h5", "week", "month"].map(function (k) {
-      var w = (q.windows || {})[k];
-      if (!w || w.pct == null) { return ""; }
-      var txt = (q.label || names[k]) + t("home.quotaUsed", { n: Math.round(w.pct) }) +
-        (w.reset ? t("home.quotaReset", { t: when(w.reset) }) : "");
-      var red = w.pct >= 90 ? " red" : "", wid = Math.min(100, Math.round(w.pct));
-      return '<span class="qbar' + red + '" title="' + esc(txt) + '"><i style="width:' + wid + '%"></i></span>';
-    }).join("");
-  }
-  function renderTok() {
-    var d = S.tokens, box = $("#tok");
-    if (!d) { box.innerHTML = '<div class="empty">' + esc(t("home.readingUsage")) + "</div>"; return; }
-    var rows = (d.stations || []).map(function (r) {
-      return "<tr><td>" + esc(r.station) + '</td><td class="num">' + fmtNum(r.tok_in) + "</td><td class='num'>" + fmtNum(r.tok_out) +
-        "</td><td class='num'>" + fmtNum(r.tok_cr) + "</td><td class='num'>" + fmtNum(r.tok_cw) +
-        "</td><td class='num'>" + (r.cost == null ? t("home.noPrice") : esc(r.cost)) +
-        "</td><td class='num'>" + esc(costEst(r.cost_est)) + "</td><td>" + quotaCell(r.quota) + "</td></tr>";
-    });
-    (d.not_counted || []).forEach(function (sid) {
-      rows.push('<tr><td>' + esc(sid) + "</td><td colspan='8' class='dim'>" + esc(t("home.notCounted")) + "</td></tr>");
-    });
-    if (!rows.length) {
-      box.innerHTML = '<div class="empty">' + esc(t("home.usageEmpty")) + "</div>";
-    } else {
-      box.innerHTML = '<div style="overflow-x:auto"><table class="table table-sm tk"><thead><tr><th>' + esc(t("home.headStation")) +
-        "</th><th>" + esc(t("home.headIn")) + "</th><th>" + esc(t("home.headOut")) + "</th>" +
-        "<th>" + esc(t("home.headCacheIn")) + "</th><th>" + esc(t("home.headCacheOut")) + "</th><th>" + esc(t("home.headRuns")) +
-        "</th><th>" + esc(t("home.headCost")) + "</th>" +
-        '<th>' + esc(t("home.headEst")) + '<span class="th-note">' + esc(t("home.headEstNote")) + "</span></th><th>" +
-        esc(t("home.headLeft")) + "</th></tr></thead><tbody>" +
-        rows.join("") + "</tbody></table></div>";
-    }
-    $("#tok-foot").textContent = rows.length ? (d.note || "") + " " + t("home.usageSince", { t: when(d.since) }) : "";
-    pushUnread();   /* 用量有更新 → 画布上「用量」按钮的红点跟着变 */
-  }
-
   /* ---------- 连接状态 ---------- */
   function renderDoc() {
     var d = S.doctor, box = $("#conn");
@@ -379,7 +308,7 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
   }
   $("#doc-re").onclick = function () { S.doctor = null; renderDoc(); loadDoctor(); };
   /* 语言换了：面板里的字重画一遍（顶栏自己管，静态文案由 i18n.js 换） */
-  addEventListener("bx-lang-changed", function () { renderTL(); renderTok(); renderDoc(); renderSteps(); });
+  addEventListener("bx-lang-changed", function () { renderTL(); renderDoc(); renderSteps(); });
 
   /* ---------- 抽屉：叫醒编程助手 ---------- */
   function drawer(title, note, html) {
@@ -403,86 +332,70 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
       return '<div class="empty">' + esc(t("home.summonReadFail", { why: (d && d.error) || t("home.summonNoReturn") })) + "</div>";
     }
     var st = (S.stations || []).filter(function (x) { return x.id === sid; })[0] || {};
-    var kv = [
-      [t("home.kvStation"), esc(d.station || sid)],
-      [t("home.kvRole"), esc(roleWord(st.role))]
-    ];
-    /* 首领写它在哪个 AI 软件；打工猫只写接活方式（用 API key 自动跑 / 会话模式） */
-    if (st.role === "leader") {
-      kv.push([t("home.kvClient"), esc(st.client ? clientLabel(st.client) : t("home.clientGeneric"))]);
-    }
-    kv.push([t("home.kvHow"), esc(runnerWord(d.runner))]);
-    kv.push(
-      [t("home.kvState"), esc(st.word || "–") + (st.minutes != null ? " " + t("home.minutes", { n: st.minutes }) : "")],
-      [t("home.kvTodo"), fmtNum(st.open) + " " + t("home.todoCount")],
-      [t("home.kvSeen"), esc(when(st.last_seen))]
-    );
-    if (d.every_min != null) kv.push([t("home.kvEvery"), t("home.everyMin", { n: fmtNum(d.every_min) })]);
-    if (d.every_min != null) {
-      kv.push([t("home.kvLastRun"), st.last_scheduled_at ? esc(when(st.last_scheduled_at)) : t("home.kvNever")]);
-    }
-    var promptBox = d.prompt
-      ? "<pre>" + esc(d.prompt) + '</pre><div class="ph"><button type="button" class="btn-lite p" id="cpPrompt">' +
-        esc(t("home.copyPrompt")) + "</button></div>"
-      : '<div class="empty">' + esc(t("home.noPaste")) + "</div>";
-    var snipBox = d.snippet
-      ? "<pre>" + esc(d.snippet) + '</pre><div class="ph"><button type="button" class="btn-lite p" id="cpSnip">' +
+    var app = d.client_label || st.client_label || t("home.clientGeneric");
+    /* 旧接法（0.6 装的网址接法）：提醒一句就行，底下还是那个装按钮 */
+    var old = d.old_url
+      ? '<p class="sum-old"><span class="sum-tag">' + esc(t("home.oldWay")) + "</span> " +
+        esc(t("home.oldRestart", { app: app })) + "</p>"
+      : "";
+    /* 装进编程助手：一键链接（Cursor）/ 命令 + 复制（Claude Code、Codex）/ 装进项目那段 */
+    var install = "";
+    if (d.need_project) {
+      install = '<p class="hint">' + esc(t("home.needProject")) + "</p>";
+    } else if (d.install_path) {
+      install = '<div class="hint">' + esc(t("home.installPath", { path: d.install_path })) + "</div><pre>" +
+        esc(d.install_snippet || "") + '</pre><div class="ph"><button type="button" class="btn-lite p" id="cpProj">' +
         esc(t("home.copySnippet")) + "</button></div>" +
-        (d.mcp_menu_hint ? '<div class="hint">' + esc(d.mcp_menu_hint) + "</div>" : "")
+        (d.install_note ? '<div class="hint">' + esc(d.install_note) + "</div>" : "");
+    } else if (d.install_link) {
+      install = '<div class="ph"><a class="btn-lite p" id="installLink" href="' + esc(d.install_link) + '">' +
+        esc(t("home.installBtn", { app: app })) + "</a></div>";
+    } else if (d.install_cmd) {
+      install = "<pre>" + esc(d.install_cmd) + '</pre><div class="ph"><button type="button" class="btn-lite p" id="cpInstall">' +
+        esc(t("home.copyCmd")) + "</button></div>";
+    }
+    var use = d.need_project ? "" : '<p class="hint">' + esc(t("home.useAfter", { app: app })) + "</p>";
+    /* 没法装？贴这段话：默认收着，展开是那段话 + 复制 */
+    var paste = d.prompt
+      ? '<details class="sum-more"><summary>' + esc(t("home.pasteTitle")) + "</summary><pre>" + esc(d.prompt) +
+        '</pre><div class="ph"><button type="button" class="btn-lite p" id="cpPrompt">' + esc(t("home.copyPrompt")) +
+        "</button></div></details>"
       : "";
-    var steps = (d.steps || []).length
-      ? "<ol>" + d.steps.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ol>"
-      : "";
-    /* 装进编程助手：装一次以后新对话不用再贴话（一键链接 / 终端命令，和上岗第 1 步同一套） */
-    var app = d.client_label || "";
-    var installBox = d.install_link
-      ? '<div class="ph"><a class="btn-lite p" id="installLink" href="' + esc(d.install_link) + '">' +
-        esc(t("home.installBtn", { app: app })) + "</a></div>"
-      : (d.install_cmd
-        ? "<pre>" + esc(d.install_cmd) + '</pre><div class="ph"><button type="button" class="btn-lite p" id="cpInstall">' +
-          esc(t("home.copyCmd")) + "</button></div>"
-        : "");
-    var install = installBox
-      ? "<h4>" + esc(t("home.installTitle", { app: app })) + "</h4>" +
-        '<div class="hint">' + esc(t("home.installNote", { app: app })) + "</div>" + installBox +
-        "<h4>" + esc(t("home.pasteInstead")) + "</h4>"
-      : "";
-    return '<table class="table kv mb-0"><tbody>' + kv.map(function (p) {
-      return "<tr><th>" + esc(p[0]) + "</th><td>" + p[1] + "</td></tr>";
-    }).join("") + "</tbody></table>" + install +
-      "<h4>" + esc(t("home.where")) + "</h4><div>" + esc(d.where || "—") + "</div>" +
-      "<h4>" + esc(t("home.what")) + "</h4>" + promptBox +
-      (snipBox ? "<h4>" + esc(t("home.snippet")) + "</h4>" + snipBox : "") +
-      (steps ? "<h4>" + esc(t("home.steps")) + "</h4>" + steps : "");
+    return old + install + use + paste;
+  }
+  function summonTitleFor(sid) {
+    var st = (S.stations || []).filter(function (x) { return x.id === sid; })[0] || {};
+    return t("home.summonTitleFor", { name: st.label || sid });
   }
   function openSummon(sid) {
     if (!sid) {
       drawer(t("home.summonTitle"), "", '<div class="empty">' + esc(t("home.summonNoStation")) + "</div>");
       return;
     }
-    drawer(t("home.summonTitleFor", { sid: sid }), t("home.summonReading"), "");
+    drawer(summonTitleFor(sid), t("home.summonReading"), "");
     window.BXu.api("/api/stations", { cache: "no-store" }).then(function (r) {      /* 工位列表只有召唤抽屉要用，等打开再取，平时不轮询 */
       if (r.ok && r.data) { S.stations = r.data.stations || []; }
       return window.BXu.api("/api/summon/" + encodeURIComponent(sid) + langParam(), { cache: "no-store" });
     }).then(function (r) {
-      drawer(t("home.summonTitleFor", { sid: sid }), "",
-        summonHtml(sid, r.ok ? r.data : { error: r.error || t("home.summonDown") }));
-      var cp = $("#cpPrompt"); if (cp) cp.onclick = function () { window.BXu.copy(r.data.prompt || "", this, t("home.copied"), t("home.copyFail")); };
-      var cs = $("#cpSnip"); if (cs) cs.onclick = function () { window.BXu.copy(r.data.snippet || "", this, t("home.copied"), t("home.copyFail")); };
-      var ci = $("#cpInstall"); if (ci) ci.onclick = function () { window.BXu.copy(r.data.install_cmd || "", this, t("home.copied"), t("home.copyFail")); };
+      var d = r.ok ? r.data : { error: r.error || t("home.summonDown") };
+      var st = (S.stations || []).filter(function (x) { return x.id === sid; })[0] || {};
+      drawer(summonTitleFor(sid), d.client_label || st.client_label || "", summonHtml(sid, d));
+      var cp = $("#cpPrompt"); if (cp) cp.onclick = function () { window.BXu.copy(d.prompt || "", this, t("home.copied"), t("home.copyFail")); };
+      var ci = $("#cpInstall"); if (ci) ci.onclick = function () { window.BXu.copy(d.install_cmd || "", this, t("home.copied"), t("home.copyFail")); };
+      var cj = $("#cpProj"); if (cj) cj.onclick = function () { window.BXu.copy(d.install_snippet || "", this, t("home.copied"), t("home.copyFail")); };
     });
   }
 
   /* ---------- 悬浮面板：从停靠条的按钮下方弹出；开关记在浏览器里（bx-pnl），刷新保持打开 ---------- */
   var PNL_KEY = "bx-pnl";
   /* 浮窗贴在按钮下面：先量按钮在哪、浮窗多大，再定 left / top（放不下就往上顶，别顶出屏幕）。
-     入口在画布里（动态 / 用量按钮）→ 没按钮可量时，就贴着办公室画面右上角 */
+     入口在画布里（动态按钮）→ 没按钮可量时，就贴着办公室画面右上角 */
   function pnlAnchor(p) {
     var w = document.getElementById("office-wrap");
     if (w) { var r = w.getBoundingClientRect(); return { left: r.right - 12, top: r.top + 8 }; }
     return { left: innerWidth - 24, top: 80 };
   }
-  var PNL_ANCHOR = null;    /* 画布里点了「动态 / 用量」→ 画布把按钮在屏幕上的位置报过来，浮窗从按钮右边弹出来 */
+  var PNL_ANCHOR = null;    /* 画布里点了「动态」→ 画布把按钮在屏幕上的位置报过来，浮窗从按钮右边弹出来 */
   function anchorFromCanvas(rect) {
     var f = $("#office-frame"); if (!f || !rect) return null;
     var r = f.getBoundingClientRect();
@@ -496,12 +409,12 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
     el.style.top = Math.max(pad, Math.min(a.top, innerHeight - h - pad)) + "px";
   }
   function setPanel(p) {
+    if (p && !document.getElementById("pnl-" + p)) { p = ""; }   /* 旧版本记下的面板名（已经删掉的那些）不再认 */
     document.querySelectorAll(".pnl").forEach(function (x) { x.classList.toggle("open", !!p && x.id === "pnl-" + p); });
     if (p) placePnl(p);
     try { localStorage.setItem(PNL_KEY, p || ""); } catch (e) { }
     if (p === "conn" && !S.doctor) loadDoctor();
     if (p === "tl") { tlMarkSeen(); renderTL(); }   /* 点开动态 = 看过了，徽标清零 */
-    if (p === "tok") { tokMarkSeen(); pushUnread(); }   /* 点开用量 = 看过了，红点清零 */
   }
   document.querySelectorAll(".pnl-x").forEach(function (b) {   /* 浮窗的 × 关面板（开面板的入口在画布里） */
     b.onclick = function () { setPanel(""); };
@@ -513,11 +426,11 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
     placeSteps();
   });
 
-  addEventListener("message", function (e) {          /* 画布里点了「动态」「用量」→ 开同名面板（再点一次收起） */
+  addEventListener("message", function (e) {          /* 画布里点了「动态」→ 开动态面板（再点一次收起） */
     var d = e.data || {};
     if (d.type === "bx-open-panel") {
-      var p = d.panel === "feed" ? "tl" : d.panel === "usage" ? "tok" : d.panel;
-      if (p === "tl" || p === "tok") {
+      var p = d.panel === "feed" ? "tl" : d.panel;
+      if (p === "tl") {
         var cur = (document.querySelector(".pnl.open") || {}).id;
         PNL_ANCHOR = anchorFromCanvas(d.rect);
         setPanel(cur === "pnl-" + p ? "" : p);
@@ -527,8 +440,7 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
   });
 
 
-  /* 办公室昼夜：档位在 iframe 里办公室画布上的开关选（自动 / 清晨 / 白天 / 傍晚 / 夜晚），
-     首页只收它的回报：按它报的底色改办公室外框的背景 */
+  /* 办公室昼夜：画布按电脑时间自己算好底色，首页只收它的回报：按它报的底色改办公室外框的背景 */
   addEventListener("message", function (e) {
     var d = e.data || {};
     if (d.type !== "bx-office-theme") { return; }
@@ -600,10 +512,18 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
   }
   askInterrupted();
 
+  /* ---------- 画布右下角的图例：收在「?」里，点了展开，再点收起 ---------- */
+  $("#bx-legend-btn").onclick = function () {
+    var box = $("#bx-legend");
+    var open = box.hidden;
+    box.hidden = !open;
+    box.classList.toggle("open", open);
+  };
+
   /* ---------- 画布上的「开始用：三步」小框 ---------- */
   /* 三步：① 装进你的编程助手（它连上了）② 加一个帮手（有一个帮手了）③ 派出过一个任务。
      上岗走完（/api/onboard/state 的 step 是 0）才有这张卡；三步都做完就不显示了。
-     位置跟着画布里「动态 / 用量」那两个按钮（世界坐标 8,12 起，48×16 高），按钮下面一行。 */
+     位置跟着画布里「动态」按钮（世界坐标 8,12 起，48×16 高），按钮下面一行。 */
   function stepRows() {
     var sts = S.stepStations || [];
     var lead = sts.filter(function (s) { return s.role === "leader"; })[0] || {};
@@ -638,7 +558,7 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
       if (cv) {
         var fr = f.getBoundingClientRect(), r = cv.getBoundingClientRect();
         var k = r.width / 480;                       /* 画布世界坐标 480×270，嵌进来按比例放大 */
-        left = fr.left + r.left + 8 * k;             /* 「动态 / 用量」按钮的左边 */
+        left = fr.left + r.left + 8 * k;             /* 「动态」按钮的左边 */
         top = fr.top + r.top + 32 * k;              /* 按钮下面一行 */
       }
     } catch (e) { }
@@ -663,7 +583,7 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
 
   /* ---------- 轮询 ---------- */
   /* 首页不再自己快轮询：提醒（meta）听顶栏 topbar.js 发的 bx-top 事件，健康看顶栏圆点，
-     待办不在这看；这里只慢慢刷动态和用量 */
+     待办不在这看；这里只慢慢刷动态 */
   function startPolling() {
     pollSlow();
     setInterval(pollSlow, 15000);
@@ -680,12 +600,8 @@ h2.sec{font-weight:700;font-size:20px;color:#fff;margin:0;line-height:1.2}
   });
   function pollSlow() {
     if (document.hidden) return;   /* 后台标签页不轮询，回前台后下一拍补上 */
-    return Promise.all([
-      window.BXu.api("/api/timeline?limit=100", { cache: "no-store" }),
-      window.BXu.api("/api/tokens", { cache: "no-store" })
-    ]).then(function (rs) {
-      if (rs[0].ok && rs[0].data) { EV = rs[0].data.events || []; renderTL(); }
-      if (rs[1].ok && rs[1].data) { S.tokens = rs[1].data; renderTok(); }
+    return window.BXu.api("/api/timeline?limit=100", { cache: "no-store" }).then(function (r) {
+      if (r.ok && r.data) { EV = r.data.events || []; renderTL(); }
     });
   }
 })();

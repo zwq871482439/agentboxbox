@@ -16,7 +16,7 @@ import datetime as _dt
 import json
 import re
 
-from . import i18n, looks
+from . import i18n, looks, projects
 
 # 状态词走《文案规范》第 2 节，页面和看板同词表；英文在 i18n_data/office.py 里。
 
@@ -24,7 +24,7 @@ ACCENTS = ["#ffb347", "#5aa9ff", "#b48cff", "#ff7eb6", "#8fd18f", "#ffd166"]  # 
 SKIN_CATS = [2, 3, 4, 5, 6]  # leader 1，其余按出现顺序循环
 
 # todo 的 kind_code，按严重度排（跟 dispatcher_board.todo 的 order 一致）
-TODO_KINDS = ["blocked", "reviewing", "returned", "interrupted", "unstarted", "failed", "queued"]
+TODO_KINDS = ["blocked", "reviewing", "project_test", "returned", "interrupted", "unstarted", "failed", "queued"]
 # 看板这些词本身就是状态词，画布直接用；别的（比如首领的「在岗」）换成规范里的词
 KNOWN_WORD_CODES = {"running", "running_queue", "idle", "off", "off_queue", "wait_sched",
                      "on_duty_sched", "sched_late", "not_connected", "rest", "stuck", "config"}
@@ -230,8 +230,6 @@ def _state_of(row: dict, lvl1: dict, lvl2: dict) -> str:
     首领永不落 you（头上不冒符号）：它没反应由别的猫围过去冒 ? 表示；
     第 1 级 → you（头上 !）；第 2 级失败 / 中断 → fail（×），卡住 / 打回待定 / 等首领验收 → arch（…）。
     没开工（最新一张卡开工前被拦下）→ idle（等的样子，状态词写「没开工」），不是出错的样子。"""
-    if not row.get("enabled", True):
-        return "off"
     if row.get("role") == "leader":
         return "arch"
     if str(row.get("word_code") or "") == "config":
@@ -334,6 +332,9 @@ def build(meta: dict, board: list[dict], todo: dict, tokens: dict, stations_def:
     kinds_by_station = _todo_by_station(todo)
     tok_by_station = _tokens_by_station(tokens)
     look_by_station = {str(s.get("id")): s.get("look") for s in stations_def or [] if isinstance(s, dict)}
+    # 编程助手管哪个项目：办公室桌牌上写项目名（几个编程助手并排坐，靠它分得清）
+    proj_names = {p.get("id"): str(p.get("name") or "") for p in projects.load()}
+    project_by_station = {str(s.get("id")): proj_names.get(s.get("project"), "") for s in stations_def or [] if isinstance(s, dict)}
     mode_by_station = {str(s.get("id")): str((s.get("quota") or {}).get("mode") or "off")
                         for s in stations_def or [] if isinstance(s, dict)}
     quotas = quotas if isinstance(quotas, dict) else {}
@@ -342,8 +343,8 @@ def build(meta: dict, board: list[dict], todo: dict, tokens: dict, stations_def:
     channels = []
     cat_i = 0
     for i, row in enumerate(board or []):
-        if not isinstance(row, dict):
-            continue
+        if not isinstance(row, dict) or not row.get("enabled", True):
+            continue          # 没上岗的帮手不上办公室画面
         sid = str(row.get("id") or "")
         lead = row.get("role") == "leader"
         kinds = kinds_by_station.get(sid, [])
@@ -398,6 +399,8 @@ def build(meta: dict, board: list[dict], todo: dict, tokens: dict, stations_def:
             "skin": {"cat": cat},
             "pending_open": sid in pending_ids,   # 第 6 条：刚招、还在开箱 → 画布先不画它
         }
+        if lead and project_by_station.get(sid):
+            ch["project"] = project_by_station[sid]
         if sid in look_by_station:            # 工位配了固定装扮就交给画布按它画；清洗掉不认识的槽位 / 配饰
             lk = looks.normalize(look_by_station[sid], lead)
             if lk:

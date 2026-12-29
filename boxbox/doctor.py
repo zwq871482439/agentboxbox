@@ -21,7 +21,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from . import config, connectors, i18n, tasks
+from . import config, connectors, i18n, projects, tasks
 
 TEMPLATE_NAMES = ("leader.md", "leader.en.md", "member.md", "member.en.md",
                   "scheduled-file-member.md", "scheduled-file-member.en.md")
@@ -30,13 +30,15 @@ PI_NPM_PKG = "@earendil-works/pi-coding-agent"
 
 @dataclasses.dataclass
 class Check:
-    """一项检查的结果。ok 为 None 表示跳过（这项不适用）；fix 是不过时给用户看的「怎么办」。"""
+    """一项检查的结果。ok 为 None 表示跳过（这项不适用）；fix 是不过时给用户看的「怎么办」。
+    action 是给用户一键做的那一下（换个接法之类）：{"label", "href"} 或 {"label", "cmd"}。"""
 
     id: str
     label: str
     ok: bool | None
     detail: str = ""
     fix: str = ""
+    action: dict | None = None
 
 
 def check_python(lang: str | None = None) -> Check:
@@ -200,8 +202,34 @@ def mcp_label(station: dict, lang: str | None = None) -> str:
     return i18n.t("doctor.label.station_app", lang, sid=sid)
 
 
+def _switch_action(client: str, sid: str, core_url: str | None, lang: str | None,
+                   proj: dict | None) -> dict | None:
+    """「换成新接法」这一步怎么做：Cursor 是一键链接，其余是复制一条命令或一段片段。
+    盒子不替用户改 AI 软件的配置：给链接、给命令，让用户自己点、自己跑。"""
+    if not core_url:
+        return None
+    if not connectors.server_entry(sid, core_url, client).get("command"):
+        return None          # 这一版起不了小进程：没有能换的接法，别给个装上还是旧的按钮
+    label = i18n.t("doctor.mcp.switch", lang)
+    if proj:
+        got = connectors.project_setup(client, sid, core_url, str(proj.get("root") or ""), lang)
+        cmd = str(got.get("cmd") or got.get("snippet") or "")
+        if not cmd:
+            return None
+        act = {"label": label, "cmd": cmd}
+        if got.get("path"):
+            act["note"] = str(got["path"])
+        return act
+    link = connectors.setup_link(client, sid, core_url)
+    if link:
+        return {"label": label, "href": link}
+    cmd = connectors.setup_cmd(client, sid, core_url)
+    return {"label": label, "cmd": cmd} if cmd else None
+
+
 def check_mcp(station: dict, project_dir: str | None = None, home: str | None = None,
-              lang: str | None = None) -> Check:
+              lang: str | None = None, primary_id: str | None = None,
+              core_url: str | None = None) -> Check:
     """某个工位的连接在不在（在不在且指向这个工位）。"""
     sid = str(station.get("id") or "")
     client = str(station.get("client") or "")
@@ -214,14 +242,34 @@ def check_mcp(station: dict, project_dir: str | None = None, home: str | None = 
                      i18n.t("doctor.mcp.read_fail.fix", lang))
     if client not in known:
         return Check(cid, label, None, i18n.t("doctor.mcp.skip_client", lang, client=client or i18n.t("doctor.empty", lang)), "")
-    st = connectors.status(client, project_dir, home)
-    if st.get("path") is None:
-        return Check(cid, label, None, i18n.t("doctor.mcp.no_path", lang, client=client), "")
     app_name = known[client].get("label") or client
+    proj = None
+    # 调用方说了主编程助手是谁（doctor.run 会说），才分主次；单独查一个工位时按主编程助手查全局那份
+    if station.get("role") == "leader" and primary_id and sid != primary_id:
+        # 第二个起的编程助手装在自己的项目里：查项目里那份，全局那份是主编程助手的
+        proj = projects.get(str(station.get("project") or ""))
+        if not proj:
+            return Check(cid, label, None, i18n.t("doctor.mcp.need_project", lang), "")
+        path = connectors.project_config_path(client, str(proj.get("root") or ""))
+        if path is None:
+            return Check(cid, label, None, i18n.t("doctor.mcp.project_unknown", lang, client=app_name), "")
+        st = connectors.status_at(client, path)
+        if not st.get("exists"):
+            return Check(cid, label, None, i18n.t("doctor.mcp.project_no_file", lang, client=app_name, path=str(path)), "")
+    else:
+        st = connectors.status(client, project_dir, home)
+        if st.get("path") is None:
+            return Check(cid, label, None, i18n.t("doctor.mcp.no_path", lang, client=client), "")
     if not st.get("installed"):
+        if proj:
+            return Check(cid, label, False, i18n.t("doctor.mcp.project_not_installed", lang, client=app_name, path=st.get("path")),
+                         i18n.t("doctor.mcp.project_not_installed.fix", lang, path=st.get("path"), sid=sid))
         return Check(cid, label, False, i18n.t("doctor.mcp.not_installed", lang, client=app_name, path=st.get("path")),
                      i18n.t("doctor.mcp.not_installed.fix", lang, client=app_name))
     if st.get("station") != sid:
+        if proj:
+            return Check(cid, label, False, i18n.t("doctor.mcp.project_wrong_station", lang, got=st.get("station")),
+                         i18n.t("doctor.mcp.project_wrong_station.fix", lang, path=st.get("path"), got=st.get("station"), sid=sid))
         return Check(cid, label, False, i18n.t("doctor.mcp.wrong_station", lang, got=st.get("station")),
                      i18n.t("doctor.mcp.wrong_station.fix", lang, got=st.get("station"), sid=sid))
     cmd = st.get("command")
@@ -229,11 +277,52 @@ def check_mcp(station: dict, project_dir: str | None = None, home: str | None = 
         # exe 文件名带版本号：升级后删了旧 exe，客户端里的条目还指着它
         return Check(cid, label, False, i18n.t("doctor.mcp.cmd_gone", lang, cmd=cmd),
                      i18n.t("doctor.mcp.cmd_gone.fix", lang))
-    if cmd and known[client].get("transport") == "http":
-        # 0.3 起条目只写网址；旧写法让客户端起一个 exe 子进程，exe 会一直被占着删不掉、换不了
+    if st.get("url"):
+        if (known[client].get("transport") or "") != "stdio":
+            # 这家只能手贴网址：没有更好的接法，跳过
+            return Check(cid, label, None, i18n.t("doctor.mcp.url_only", lang, client=app_name), "")
+        # 0.6 的网址接法：盒子重开要重启编程软件 → 算不过，给一键换接法
+        return Check(cid, label, False, i18n.t("doctor.mcp.url_style", lang, client=app_name),
+                     i18n.t("doctor.mcp.url_style.fix", lang, client=app_name),
+                     _switch_action(client, sid, core_url, lang, proj))
+    if cmd and not st.get("bridge"):
+        # 起的是 exe 本身（0.2 的写法）：exe 会一直被占着删不掉、换不了；0.7 的小进程在固定目录，不占 exe
         return Check(cid, label, False, i18n.t("doctor.mcp.old_style", lang, client=client, cmd=cmd),
                      i18n.t("doctor.mcp.old_style.fix", lang, client=app_name))
     return Check(cid, label, True, i18n.t("doctor.mcp.ok", lang, client=app_name), "")
+
+
+def check_stale_entries(stations=None, home: str | None = None, lang: str | None = None) -> list[Check]:
+    """全局配置里指着已经不在的编程助手的条目：它们连不上盒子，得报出来。
+
+    只认猫猫盒子自己的条目（网址是盒子的 /mcp 端点，或起的是盒子的小进程），
+    用户自己配的别的 MCP 服务器不管。"""
+    try:
+        known = connectors.load()
+    except (OSError, ValueError):
+        return []
+    try:
+        sts = list(stations) if stations is not None else config.stations()
+    except Exception:  # noqa: BLE001 - 读工位失败就当没有工位
+        sts = []
+    ids = {str(s.get("id") or "") for s in sts}
+    out: list[Check] = []
+    for client, conf in known.items():
+        label = str(conf.get("label") or client)
+        try:
+            path = connectors.resolve_path(client, None, home)
+            if path is None or not path.exists():
+                continue
+            stale = [e for e in connectors.box_entries(client, path) if e["station"] not in ids]
+        except Exception:  # noqa: BLE001 - 一家读不了就跳过，不连累别的
+            continue
+        if not stale:
+            continue
+        names = i18n.t("list.sep", lang).join("%s → %s" % (e["name"], e["station"]) for e in stale)
+        out.append(Check("mcp_stale:%s" % client, i18n.t("doctor.label.stale", lang, client=label),
+                         False, i18n.t("doctor.mcp.stale", lang, client=label, path=str(path), names=names),
+                         i18n.t("doctor.mcp.stale.fix", lang, path=str(path))))
+    return out
 
 
 def check_orphans(data_dir: Path | None = None, lang: str | None = None) -> Check:
@@ -290,6 +379,7 @@ def run(core_url: str | None = None, data_dir=None, stations=None,
                          i18n.t("doctor.error.fix", lang))
 
     out = []
+    primary = next((str(s.get("id") or "") for s in sts if s.get("role") == "leader"), None)
     if not config.FROZEN:      # exe 里 Python 是打包进来的，用户管不着，这一项不给他看
         out.append(safe("python", i18n.t("doctor.label.python", lang), check_python, lang))
     out.append(safe("data_dir", i18n.t("doctor.label.data_dir", lang), check_data_dir, data_dir, lang))
@@ -301,10 +391,15 @@ def run(core_url: str | None = None, data_dir=None, stations=None,
     for s in sts:
         sid = str(s.get("id") or "")
         if not is_box_run_station(s):     # 盒子自己拉起的工位不用在 AI 软件里连猫猫盒子
-            out.append(safe("mcp:%s" % sid, mcp_label(s, lang), check_mcp, s, project_dir, home, lang))
+            out.append(safe("mcp:%s" % sid, mcp_label(s, lang), check_mcp, s, project_dir, home, lang, primary, core_url))
         if s.get("client") == "pi" and s.get("role") != "leader":
             # 首领住在用户自己的 AI 软件里，不用盒子拉起来的密钥（老配置里 client=pi 的首领也按没密钥算）
             out.append(safe("key:%s" % sid, i18n.t("doctor.label.key", lang, sid=sid), check_pi_key, s, lang))
+    try:
+        out.extend(check_stale_entries(sts, home, lang))
+    except Exception as e:  # noqa: BLE001 - 坏了一项不能连累整页
+        out.append(Check("mcp_stale", i18n.t("doctor.label.stale_check", lang), False,
+                         i18n.t("doctor.error", lang, why=_short(e)), i18n.t("doctor.error.fix", lang)))
     out.append(safe("templates", i18n.t("doctor.label.templates", lang), check_templates, None, lang))
     out.append(safe("orphans", i18n.t("doctor.label.orphans", lang), check_orphans, data_dir, lang))
     if leader_client == "cursor":        # 首领不是从 Cursor 连上来的，就不查也不显示 Cursor 那条

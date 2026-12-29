@@ -164,19 +164,23 @@
         apply();
       }
 
-      /* 第 1 栏：按页签给一键装 / 安装命令 / 配置片段。读失败能重试 */
+      /* 第 1 栏：按页签给一键装 / 安装命令 / 配置片段。读失败能重试。
+         点页签会读两次（马上一次、存完编程助手再一次）：只认最后一次的回话；同一个页签重读不先清成「正在读…」，免得框一闪 */
+      var insSeq = 0, insShown = "";
       function loadInstall() {
         var box = q("#ob-ins-body");
         if (!box) { return; }
         var msg = q("#ob-ins-msg");
         if (msg) { msg.className = "msg hide"; }
-        box.innerHTML = '<p class="hint">' + esc(NS.tx("lead.install.loading")) + "</p>";
         /* 「其他」给通用 JSON 片段：这几家 snippet 型客户端的片段一个样，取一家的就行 */
         var ask = tab || "kimi-code";
+        var seq = ++insSeq;
+        if (insShown !== ask) { box.innerHTML = '<p class="hint">' + esc(NS.tx("lead.install.loading")) + "</p>"; }
         api("/api/connectors/snippet?client=" + encodeURIComponent(ask) +
           "&station=" + encodeURIComponent(S.leaderName) + NS.langParam2()).then(function (r) {
-          if (!box.isConnected) { return; }
+          if (!box.isConnected || seq !== insSeq) { return; }
           var d = r.data || {};
+          insShown = "";
           if (!r.ok || !d.snippet) {
             box.innerHTML = '<p class="hint">' + esc(NS.tx("lead.install.loadFail",
               { why: d.text || d.code || NS.tx("lead.install.down") })) + "</p>" +
@@ -203,6 +207,7 @@
             var cb2 = document.getElementById("ob-copy-cmd");
             if (cb2) { cb2.onclick = function () { NS.copyText(d.snippet, cb2); }; }
           }
+          insShown = ask;
         });
       }
 

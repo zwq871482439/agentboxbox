@@ -193,6 +193,9 @@ class RestMixin:
         network_waiting = {t["assignee"] for t in self.store.list_tasks(state="queued")
                            if (t.get("card") or {}).get(WAIT_REASON_KEY) == WAIT_NETWORK}
         for sid, entry in (self.resting() or {}).items():
+            st = config.station(sid)
+            if st is None or not st.get("enabled", True):
+                continue                      # 没上岗的猫不回来：它不接活
             if entry.get("reason") == "network" and sid in network_waiting:
                 continue                      # 还有等接口的卡：等探通，不按点自愈
             ba = entry.get("back_at")

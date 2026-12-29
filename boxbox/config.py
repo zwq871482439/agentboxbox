@@ -4,6 +4,7 @@ Everything the core writes lives under DATA (default <repo>/data, override BOXBO
 """
 from __future__ import annotations
 
+import datetime as _dt
 import json
 import os
 import pathlib
@@ -11,6 +12,8 @@ import shutil
 import sys
 import threading
 import time
+
+from .store import now_iso
 
 FROZEN = bool(getattr(sys, "frozen", False))                                   # PyInstaller single-file exe (4.5)
 BUNDLE = pathlib.Path(getattr(sys, "_MEIPASS", "")) if FROZEN else pathlib.Path(__file__).resolve().parent.parent
@@ -59,6 +62,7 @@ SETTINGS_DEFAULTS = {
     "stall_model_s": 600,      # 模型这么久没有任何新输出 → 待办报可能卡住
     "stall_notool_s": 900,     # 模型还在说话，但这么久没有调用工具 → 待办报可能卡住
     "cmd_hard_s": 1800,        # 一条命令跑到这么久还没结束 → 停掉这次运行，卡记失败
+    "worktree_root": "",        # 盒子给代码卡开副本的根目录；空 = data/worktrees
     "ui_lang": "",             # 界面语言：zh / en；空 = 没选过，核心第一次启动按系统语言定下来
 }
 
@@ -153,19 +157,26 @@ def save_stations(items: list[dict]) -> None:
 
 
 def next_slot(items: list[dict], ignore_id: str | None = None) -> str | None:
-    """下一个空位（A→F 里第一个没人用的）；全占满了返回 None。"""
-    used = {str(s.get("slot")) for s in items if s.get("id") != ignore_id and s.get("role") != "leader"}
+    """下一个空位（A→F 里第一个没人用的）；全占满了返回 None。只有上岗的帮手占工位。"""
+    used = {str(s.get("slot")) for s in items
+            if s.get("id") != ignore_id and s.get("role") != "leader" and s.get("enabled", True)}
     return next((x for x in SLOTS if x not in used), None)
 
 
 def fill_slots(items: list[dict]) -> bool:
-    """给工位补 slot：首领 leader，打工猫占空位。已经有位置的猫不动。返回有没有改过。"""
+    """给工位补 slot：首领 leader，上岗的打工猫占空位。已经有位置的猫不动。
+    没上岗的帮手不占工位：老数据里带着 slot 的清掉。返回有没有改过。"""
     used: set[str] = set()
     changed = False
     for s in items:
         if s.get("role") == "leader":
             if s.get("slot") != LEADER_SLOT:
                 s["slot"] = LEADER_SLOT
+                changed = True
+            continue
+        if not s.get("enabled", True):
+            if "slot" in s:
+                s.pop("slot")
                 changed = True
             continue
         slot = str(s.get("slot") or "")
@@ -182,26 +193,104 @@ def fill_slots(items: list[dict]) -> bool:
     return changed
 
 
+def on_duty_names() -> list[str]:
+    """上岗帮手的显示名（没起名就是工位号）。"""
+    out = []
+    for s in stations():
+        if s.get("role") != "member" or not s.get("enabled", True) or s.get("off_after") or not s.get("id"):
+            continue
+        out.append(str(s.get("label") or "").strip() or str(s["id"]))
+    return out
+
+
+def on_duty_text(lang: str | None = None) -> str:
+    """上岗帮手名单（给用户看的一句）。"""
+    from . import i18n  # 局部导入：i18n 也引 config，模块层会循环
+    lg = lang or i18n.lang()
+    names = on_duty_names()
+    if not names:
+        return i18n.t("ack.on_duty_none", lg)
+    return i18n.t("list.sep", lg).join(names)
+
+
+def set_duty(station_id: str, on: bool) -> dict | None:
+    """上岗 / 下岗：上岗占一个空工位，下岗把工位让出来。返回改后的工位（没有这工位返回 None）。"""
+    items = stations()
+    for s in items:
+        if s.get("id") != station_id:
+            continue
+        if on:
+            s["enabled"] = True
+            s.pop("off_after", None)
+            if not s.get("slot"):
+                slot = next_slot(items, ignore_id=station_id)
+                if slot:
+                    s["slot"] = slot
+        else:
+            s["enabled"] = False
+            s.pop("slot", None)
+            s.pop("off_after", None)
+        save_stations(items)
+        return s
+    return None
+
+
+def mark_off_after(station_id: str, on: bool = True) -> dict | None:
+    """记「做完手上这张就下岗」。"""
+    items = stations()
+    for s in items:
+        if s.get("id") != station_id:
+            continue
+        if on:
+            s["off_after"] = True
+        else:
+            s.pop("off_after", None)
+        save_stations(items)
+        return s
+    return None
+
+
+# 上岗流程停在这几步时，办公室先别画刚招的猫（等送箱 → 开箱那段动画演完）
+PENDING_OPEN_STEPS = ("member", "member_access", "box_in2")
+PENDING_OPEN_MAX_S = 60                   # 最多藏一分钟：进度卡在半路就别再把在干活的猫藏着
+
+
+def _seconds_since(stamp: str) -> float:
+    """ISO 时间戳过去多少秒；没有或看不懂就当成很久以前。"""
+    try:
+        t = _dt.datetime.fromisoformat(str(stamp))
+    except (TypeError, ValueError):
+        return 1e9
+    now = _dt.datetime.now(tz=t.tzinfo) if t.tzinfo else _dt.datetime.now()
+    return (now - t).total_seconds()
+
+
 def onboard_progress() -> dict:
     """上岗进度（§5）：播到哪一步、哪些动画播过、填了一半的表单。不含 API key。"""
     p = settings().get("onboard")
     p = p if isinstance(p, dict) else {}
     played = [str(x) for x in (p.get("played") or [])] if isinstance(p.get("played"), list) else []
     draft = p.get("draft") if isinstance(p.get("draft"), dict) else {}
-    return {"step": str(p.get("step") or ""), "played": played, "draft": dict(draft)}
+    out = {"step": str(p.get("step") or ""), "played": played, "draft": dict(draft)}
+    if p.get("step_at"):
+        out["step_at"] = str(p["step_at"])     # 只在记过时带上：全新数据目录给页面的进度和以前一样
+    return out
 
 
 def pending_open_station() -> str:
     """刚招、还在开箱的工位 id（第 6 条）。
 
     上岗流程招打工猫时，工位是「测试连接」那一刻就登记好的，可办公室的送箱动画（快递猫送箱 → 开箱）
-    还没演完。这时办公室先别画这只猫，等开箱演完再让它出来。没有这样的工位就返回空串。"""
+    还没演完。这时办公室先别画这只猫，等开箱演完再让它出来。没有这样的工位就返回空串。
+    上岗进度停在这几步不动时只藏一分钟（老数据没有 step_at 也按超时算）：在干活的猫一定要画出来。"""
     p = onboard_progress()
     step = str(p.get("step") or "")
-    if step not in ("member", "member_access", "box_in2"):
+    if step not in PENDING_OPEN_STEPS:
         return ""
     if "box_open2" in [str(x) for x in (p.get("played") or [])]:
         return ""                       # 开箱演完了：猫可以出来了
+    if _seconds_since(str(p.get("step_at") or "")) > PENDING_OPEN_MAX_S:
+        return ""                       # 进度卡在半路太久了：别把在干活的猫一直藏着
     return str((p.get("draft") or {}).get("member_name") or "")
 
 
@@ -210,6 +299,8 @@ def save_onboard_progress(step=None, played=None, draft=None) -> dict:
     with _WRITE_LOCK:                      # 上岗流程会连着存好几步，合并不能被别的写覆盖掉
         p = onboard_progress()
         if isinstance(step, str) and step:
+            if step in PENDING_OPEN_STEPS:
+                p["step_at"] = now_iso()   # 这一步是几时开始的：卡住不动就别再把猫藏着
             p["step"] = step
         if isinstance(played, list):
             p["played"] = list(dict.fromkeys(p["played"] + [str(x) for x in played]))
@@ -225,7 +316,7 @@ def save_onboard_progress(step=None, played=None, draft=None) -> dict:
 
 
 def secrets() -> dict:
-    """{"stations": {"<id>": {"api_key": "..."}}}; missing file -> empty."""
+    """{"stations": {"<id>": {"api_key": "..."}}, "accounts": {"<账号>": {"api_key": "..."}}}; missing file -> empty."""
     doc = _read_json(DATA / "secrets.json", None) or {}
     if not isinstance(doc.get("stations"), dict):
         doc["stations"] = {}
@@ -233,13 +324,29 @@ def secrets() -> dict:
 
 
 def get_secret(station_id: str) -> str | None:
+    """帮手的 key：用账号的就是账号那把；没账号（还没升级上来 / 老测试）用按帮手存的那份。"""
+    aid = (station(str(station_id)) or {}).get("account")
+    if aid:
+        from . import accounts  # 局部导入：accounts 也引 config
+        k = accounts.key_of(str(aid))
+        if k:
+            return k
     v = (secrets()["stations"].get(str(station_id)) or {}).get("api_key")
     return str(v) if v else None
 
 
 def set_secret(station_id: str, api_key: str | None) -> None:
-    """Empty / None removes the entry. Writes the one-line README next to the file on first use."""
+    """Empty / None removes the entry. Writes the one-line README next to the file on first use.
+    帮手用的是账号：给它新 key 就是改账号的 key（同账号的帮手一起换）；删只删按帮手存的那份，账号的 key 别的帮手还在用。"""
     with _WRITE_LOCK:
+        aid = (station(str(station_id)) or {}).get("account")
+        if aid and api_key:
+            from . import accounts
+            accounts.set_key(str(aid), api_key)
+            return
+        if aid:                 # 清空这个帮手的 key：它退出账号，同账号的别的帮手不受影响
+            save_stations([{k: v for k, v in s.items() if k != "account"} if s.get("id") == station_id else s
+                           for s in stations()])
         doc = secrets()
         if api_key:
             doc["stations"][str(station_id)] = {"api_key": str(api_key)}
@@ -257,7 +364,9 @@ def set_secret(station_id: str, api_key: str | None) -> None:
 
 def all_secret_values() -> list[str]:
     """Every stored key, for log masking."""
-    return [str(v.get("api_key")) for v in secrets()["stations"].values() if v.get("api_key")]
+    doc = secrets()
+    rows = list(doc["stations"].values()) + list((doc.get("accounts") or {}).values())
+    return [str(v.get("api_key")) for v in rows if isinstance(v, dict) and v.get("api_key")]
 
 
 def station(sid: str) -> dict | None:

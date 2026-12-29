@@ -6,7 +6,7 @@
 
 给已经在用 Cursor、Claude Code、Codex 这类编程助手的：盒子全部跑在你自己的电脑上，没有账号和服务器；除了帮手干活时调用你自己选的模型平台，不往外发任何东西（详见 [PRIVACY.md](PRIVACY.md)）。猫猫盒子不改你 AI 软件里的任何设置。
 
-现在的状态：0.6.0 已正式发布。exe 只有 Windows 版；界面、给编程助手和帮手的说明、办公室都有中英双语，第一次打开跟系统语言走，欢迎窗口和设置页里能随时切。
+现在的状态：0.7.0 已正式发布。exe 只有 Windows 版；界面、给编程助手和帮手的说明、办公室都有中英双语，第一次打开跟系统语言走，欢迎窗口和设置页里能随时切。
 
 ## 它做什么
 
@@ -91,7 +91,7 @@
 
 **查额度**：认得三家编程套餐——Kimi Code 会员、智谱 GLM Coding Plan、MiniMax Token Plan（帮手里填了这几家的接口地址就自动选好查法）；别家在帮手的「高级」里选「自定义」，填查询地址和返回里已用百分比的路径。结果在帮手详情和任务页「花了多少」里。
 
-出问题先看顶栏「自检」（点开是逐项检查结果，每项写了怎么办），或自检页（`/doctor`）的「复制诊断信息」（已把路径和密钥打码，贴 issue 前自己再过一眼）。每个版本具体变了什么，看 [`docs/release-0.6.md`](docs/release-0.6.md)。
+出问题先看顶栏「自检」（点开是逐项检查结果，每项写了怎么办），或自检页（`/doctor`）的「复制诊断信息」（已把路径和密钥打码，贴 issue 前自己再过一眼）。每个版本具体变了什么，看 [`docs/release-0.7.md`](docs/release-0.7.md)。
 
 ## 给开发者
 
@@ -206,7 +206,7 @@ tmp/         临时文件：每张卡一个子目录，自动清理（gitignored
 python -m boxbox serve                   # 从源码起盒子，浏览器打开 http://127.0.0.1:8878
 ```
 
-每个版本改了什么：[docs/release-0.6.md](docs/release-0.6.md)（0.6）、[docs/release-0.5.md](docs/release-0.5.md)（0.5）、[docs/release-0.4.md](docs/release-0.4.md)（0.4）、[docs/release-0.3.md](docs/release-0.3.md)（0.3）。
+每个版本改了什么：[docs/release-0.7.md](docs/release-0.7.md)（0.7）、[docs/release-0.6.md](docs/release-0.6.md)（0.6）、[docs/release-0.5.md](docs/release-0.5.md)（0.5）、[docs/release-0.4.md](docs/release-0.4.md)（0.4）、[docs/release-0.3.md](docs/release-0.3.md)（0.3）。
 
 ## 许可、隐私和安全
 
